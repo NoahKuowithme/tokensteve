@@ -65,6 +65,20 @@ PlasmoidItem {
         return null;
     }
 
+    function activeProviders() {
+        if (!root.report) return [];
+        return root.report.providers.filter(function (p) {
+            return p.periods["30d"].total > 0 || p.status === "error";
+        });
+    }
+
+    function inactiveProviderNames() {
+        if (!root.report) return "";
+        return root.report.providers.filter(function (p) {
+            return p.periods["30d"].total === 0 && p.status !== "error";
+        }).map(function (p) { return p.name; }).join("、");
+    }
+
     function compactText() {
         if (!root.report) return "…";
         var mode = root.compactMode;
@@ -179,8 +193,8 @@ PlasmoidItem {
     }
 
     fullRepresentation: PlasmaExtras.Representation {
-        Layout.preferredWidth: Kirigami.Units.gridUnit * 26
-        Layout.preferredHeight: Kirigami.Units.gridUnit * 34
+        Layout.preferredWidth: Kirigami.Units.gridUnit * 30
+        Layout.preferredHeight: Kirigami.Units.gridUnit * 40
         Layout.minimumWidth: Kirigami.Units.gridUnit * 20
         Layout.minimumHeight: Kirigami.Units.gridUnit * 20
 
@@ -236,8 +250,9 @@ PlasmoidItem {
 
             ColumnLayout {
                 id: column
-                width: flick.width
-                spacing: 16
+                width: flick.width - 32
+                x: 16
+                spacing: 20
 
                 PlasmaComponents.Label {
                     visible: root.errorText.length > 0
@@ -314,7 +329,7 @@ PlasmoidItem {
                                 PlasmaComponents.Label {
                                     text: root.fmt(modelData.value.total)
                                     font.bold: true
-                                    font.pointSize: Kirigami.Theme.defaultFont.pointSize * 1.6
+                                    font.pointSize: Kirigami.Theme.defaultFont.pointSize * 1.9
                                 }
                                 PlasmaComponents.Label {
                                     visible: modelData.value.cost_usd > 0
@@ -434,6 +449,12 @@ PlasmoidItem {
                                         height: parent.height
                                         radius: 2
                                         color: root.accent
+                                        Behavior on width {
+                                            NumberAnimation {
+                                                duration: 250
+                                                easing.type: Easing.OutCubic
+                                            }
+                                        }
                                     }
                                 }
                             }
@@ -446,10 +467,18 @@ PlasmoidItem {
                     visible: root.report !== null
                     PlasmaExtras.Heading { level: 3; text: i18n("各來源") }
                     Repeater {
-                        model: root.report ? root.report.providers : []
+                        model: root.activeProviders()
                         delegate: ColumnLayout {
                             Layout.fillWidth: true
-                            spacing: 2
+                            spacing: 4
+                            Rectangle {
+                                visible: index > 0
+                                Layout.fillWidth: true
+                                height: 1
+                                color: Qt.rgba(Kirigami.Theme.textColor.r,
+                                               Kirigami.Theme.textColor.g,
+                                               Kirigami.Theme.textColor.b, 0.08)
+                            }
                             RowLayout {
                                 Layout.fillWidth: true
                                 spacing: 8
@@ -487,6 +516,15 @@ PlasmoidItem {
                             }
                         }
                     }
+                }
+
+                PlasmaComponents.Label {
+                    visible: root.inactiveProviderNames().length > 0
+                    text: root.inactiveProviderNames() + i18n("：近 30 天無紀錄或未設定")
+                    opacity: root.secondaryOpacity
+                    wrapMode: Text.WordWrap
+                    Layout.fillWidth: true
+                    font.pointSize: Kirigami.Theme.smallFont.pointSize
                 }
 
                 PlasmaComponents.Label {

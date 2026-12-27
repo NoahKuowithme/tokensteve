@@ -1,6 +1,6 @@
 {
-  "version": "0.4.4",
-  "deb_url": "https://api.github.com/repos/NoahKuowithme/tokensteve/contents/dist/tokensteve_0.4.4_amd64.deb.b64",
-  "sha256": "2e7d6c88293b9f1336d01f8d1361baf43b11d03e34b1305b8b4c004c3e3bf577",
-  "notes": "支援 OpenCode v2 schema（session_message/session_v2，含 hermes-nous）"
+  "version": "0.5.0",
+  "deb_url": "https://api.github.com/repos/NoahKuowithme/tokensteve/contents/dist/tokensteve_0.5.0_amd64.deb.b64",
+  "sha256": "3c86e8ca410b1c1c22770ac42304d7906f0329d2507489030fa56fe2b6f9fd23",
+  "notes": "面板改版：加寬、留白、無資料來源收合、排行條動畫"
 }
