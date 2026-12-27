@@ -1,6 +1,6 @@
 {
-  "version": "0.17.1",
-  "deb_url": "https://api.github.com/repos/NoahKuowithme/tokensteve/contents/dist/tokensteve_0.17.1_amd64.deb.b64",
-  "sha256": "c6a9c32f6bbfa65fc6ebce3af7ee00f1b47a8d06a4394a487febf6fd0414e0f4",
-  "notes": "打開面板自動檢查更新"
+  "version": "0.17.2",
+  "deb_url": "https://api.github.com/repos/NoahKuowithme/tokensteve/contents/dist/tokensteve_0.17.2_amd64.deb.b64",
+  "sha256": "ed1cb96fcf8950b285296dec3b532303df11add0a95002cccb30ebd7150f3e96",
+  "notes": "無 token 更新（公開 repo 時）"
 }
