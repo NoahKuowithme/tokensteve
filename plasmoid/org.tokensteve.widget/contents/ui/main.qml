@@ -20,7 +20,7 @@ PlasmoidItem {
     property var report: null
     property bool loading: false
     property string errorText: ""
-    readonly property string themeName: plasmoid.configuration.theme || "glass"
+    readonly property string themeName: plasmoid.configuration.theme || "black"
     readonly property color accent: themeName === "orange" ? "#ff7a1a"
         : themeName === "light" ? "#0071e3" : "#6c5ce7"
     readonly property real secondaryOpacity: 0.72
@@ -593,6 +593,12 @@ PlasmoidItem {
             }
         }
 
+        Rectangle {
+            anchors.fill: parent
+            color: "#000000"
+            radius: 28
+        }
+
         Flickable {
             id: flick
             anchors.fill: parent
@@ -1053,8 +1059,8 @@ PlasmoidItem {
                         Image {
                             source: root.nowPlaying ? root.nowPlaying.art : ""
                             fillMode: Image.PreserveAspectCrop
-                            Layout.preferredWidth: 128
-                            Layout.preferredHeight: 128
+                            Layout.preferredWidth: 76
+                            Layout.preferredHeight: 76
                         }
                         ColumnLayout {
                             Layout.fillWidth: true
@@ -1113,10 +1119,20 @@ PlasmoidItem {
                             color: "#1ed760"
                         }
                     }
+                    PlasmaComponents.Label {
+                        visible: root.nowPlaying !== null
+                        Layout.alignment: Qt.AlignRight
+                        text: root.nowPlaying
+                            ? "-" + root.fmtTime(Math.max(0,
+                                root.nowPlaying.length - root.localPosition))
+                            : ""
+                        opacity: root.secondaryOpacity
+                        font.pointSize: Kirigami.Theme.smallFont.pointSize
+                    }
                     RowLayout {
                         visible: root.nowPlaying !== null
                         Layout.alignment: Qt.AlignHCenter
-                        spacing: 24
+                        spacing: 36
                         PlasmaComponents.ToolButton {
                             icon.name: "media-skip-backward"
                             Layout.preferredWidth: 48

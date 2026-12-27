@@ -12,7 +12,7 @@ Kirigami.FormLayout {
     property alias cfg_voiceSteve: voiceSteveCheck.checked
     property alias cfg_notifyRefill: notifyRefillCheck.checked
     property string cfg_compactMode: "today"
-    property string cfg_theme: "glass"
+    property string cfg_theme: "black"
     property string cfg_petMode: "auto"
     property string cfg_swarmLevel: "normal"
 
@@ -43,6 +43,7 @@ Kirigami.FormLayout {
         textRole: "text"
         valueRole: "value"
         model: [
+            { text: i18n("Apple 黑（預設）"), value: "black" },
             { text: i18n("Liquid Glass"), value: "glass" },
             { text: i18n("深藍儀表板"), value: "navy" },
             { text: i18n("深色亮橘"), value: "orange" },

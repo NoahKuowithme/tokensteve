@@ -9,8 +9,11 @@ Rectangle {
     default property alias content: inner.data
     property alias spacing: inner.spacing
 
-    readonly property string themeName: Plasmoid.configuration.theme || "glass"
+    readonly property string themeName: Plasmoid.configuration.theme || "black"
     readonly property var palette: ({
+        "black":  { top: "#2c2c2e", mid: "#1c1c1e", bottom: "#161618",
+                    border: Qt.rgba(1, 1, 1, 0.08),
+                    highlight: Qt.rgba(1, 1, 1, 0.14), radius: 24 },
         "glass":  { top: Qt.rgba(0.55, 0.65, 0.95, 0.16),
                     mid: Qt.rgba(0.35, 0.45, 0.80, 0.10),
                     bottom: Qt.rgba(0.20, 0.28, 0.55, 0.14),
@@ -26,11 +29,9 @@ Rectangle {
                     border: Qt.rgba(0, 0, 0, 0.10),
                     highlight: Qt.rgba(1, 1, 1, 0.9), radius: 16 }
     })[themeName] || ({
-        top: Qt.rgba(0.55, 0.65, 0.95, 0.16),
-        mid: Qt.rgba(0.35, 0.45, 0.80, 0.10),
-        bottom: Qt.rgba(0.20, 0.28, 0.55, 0.14),
-        border: Qt.rgba(1, 1, 1, 0.22),
-        highlight: Qt.rgba(1, 1, 1, 0.45), radius: 20 })
+        top: "#2c2c2e", mid: "#1c1c1e", bottom: "#161618",
+        border: Qt.rgba(1, 1, 1, 0.08),
+        highlight: Qt.rgba(1, 1, 1, 0.14), radius: 24 })
 
     Layout.fillWidth: true
     radius: palette.radius

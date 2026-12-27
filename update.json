@@ -1,6 +1,6 @@
 {
-  "version": "0.18.0",
-  "deb_url": "https://api.github.com/repos/NoahKuowithme/tokensteve/contents/dist/tokensteve_0.18.0_amd64.deb.b64",
-  "sha256": "d47800177d7b0dd299ce5634bb9611cc90b5ce9e45dcbcbe082fb2d607b3b1a9",
-  "notes": "進度條跳播、歌詞跟隨視窗"
+  "version": "0.19.0",
+  "deb_url": "https://api.github.com/repos/NoahKuowithme/tokensteve/contents/dist/tokensteve_0.19.0_amd64.deb.b64",
+  "sha256": "05d1c858875516681f5384dd6a5aac0c7439948d772343f5776b88baf7c0cc48",
+  "notes": "Apple 黑統一設計、進度跳播、歌詞跟隨"
 }

@@ -19,7 +19,7 @@
     </entry>
     <entry name="theme" type="String">
       <label>Panel theme: glass, navy, orange or light</label>
-      <default>glass</default>
+      <default>black</default>
     </entry>
     <entry name="petMode" type="String">
       <label>Panel pet: auto, claw, steve or off</label>
