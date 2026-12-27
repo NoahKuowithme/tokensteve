@@ -16,7 +16,7 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::time::{SystemTime, UNIX_EPOCH};
 
-const VERSION: &str = "0.10.0";
+const VERSION: &str = "0.11.0";
 const CACHE_VERSION: u64 = 1;
 const PERIODS: [&str; 3] = ["today", "7d", "30d"];
 const PERIOD_LIMITS: [i64; 3] = [0, 6, 29];
@@ -768,6 +768,7 @@ fn collect_codex(cache: &mut FileCache, keep: &mut HashSet<String>, refresh: boo
     }
     if use_api {
         apply_gpt_quota(&mut provider, refresh);
+        notify_quota_refill(&provider);
     }
     if provider.status != "ok" {
         provider.note = "近 30 天沒有 Codex CLI session 紀錄".into();
@@ -2075,4 +2076,53 @@ fn apply_gpt_quota(provider: &mut Provider, refresh: bool) {
         provider.status = "ok".into();
         provider.note = "ChatGPT 訂閱額度（Codex 登入）".into();
     }
+}
+
+
+// Notify when a quota window refills: previously well used, now near zero.
+fn notify_quota_refill(provider: &Provider) {
+    if provider.rate_limits.is_empty() {
+        return;
+    }
+    let path = cache_dir().join("quota-state.json");
+    let previous: Value = std::fs::read_to_string(&path)
+        .ok()
+        .and_then(|t| serde_json::from_str(&t).ok())
+        .unwrap_or(json!({}));
+    let mut current = Map::new();
+    for limit in &provider.rate_limits {
+        let label = str_field(limit, "label");
+        let used = limit
+            .get("used_percent")
+            .and_then(|v| v.as_f64())
+            .unwrap_or(0.0);
+        current.insert(label.clone(), json!(used));
+        let before = previous
+            .get(&label)
+            .and_then(|v| v.as_f64())
+            .unwrap_or(0.0);
+        if before >= 50.0 && used <= 5.0 {
+            let icon = "/usr/share/plasma/plasmoids/org.tokensteve.widget/contents/images/steve.gif";
+            let _ = Command::new("notify-send")
+                .args([
+                    "-a",
+                    "TokenSteve",
+                    "-i",
+                    icon,
+                    "-u",
+                    "normal",
+                    "額度回滿了",
+                    &format!("GPT {label}額度已重置，Steve 跳起來了"),
+                ])
+                .stdin(Stdio::null())
+                .stdout(Stdio::null())
+                .stderr(Stdio::null())
+                .spawn();
+        }
+    }
+    let _ = std::fs::create_dir_all(cache_dir());
+    let _ = std::fs::write(
+        &path,
+        serde_json::to_string(&Value::Object(current)).unwrap_or_default(),
+    );
 }

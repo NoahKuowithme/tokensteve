@@ -1,6 +1,6 @@
 {
-  "version": "0.10.0",
-  "deb_url": "https://api.github.com/repos/NoahKuowithme/tokensteve/contents/dist/tokensteve_0.10.0_amd64.deb.b64",
-  "sha256": "8b96144cd2fd80720c7f4b7c6fb4a2c6b07c4e4a36780910c38a827777d8a743",
-  "notes": "GPT 5 小時/每週額度追蹤（Codex 登入）"
+  "version": "0.11.0",
+  "deb_url": "https://api.github.com/repos/NoahKuowithme/tokensteve/contents/dist/tokensteve_0.11.0_amd64.deb.b64",
+  "sha256": "2d9928e63d8fad2001a4ccc9204d057b6e9cccce95c1345e9a22aedd013a3ca5",
+  "notes": "額度回滿桌面通知（Steve GIF）"
 }
