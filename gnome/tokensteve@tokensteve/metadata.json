@@ -1,0 +1,7 @@
+{
+  "uuid": "tokensteve@tokensteve",
+  "name": "TokenSteve",
+  "description": "AI token usage and provider quota in the top bar",
+  "shell-version": ["45", "46", "47", "48"],
+  "version": 1
+}
