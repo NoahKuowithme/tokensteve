@@ -1,6 +1,6 @@
 {
-  "version": "0.5.0",
-  "deb_url": "https://api.github.com/repos/NoahKuowithme/tokensteve/contents/dist/tokensteve_0.5.0_amd64.deb.b64",
-  "sha256": "3c86e8ca410b1c1c22770ac42304d7906f0329d2507489030fa56fe2b6f9fd23",
-  "notes": "面板改版：加寬、留白、無資料來源收合、排行條動畫"
+  "version": "0.6.0",
+  "deb_url": "https://api.github.com/repos/NoahKuowithme/tokensteve/contents/dist/tokensteve_0.6.0_amd64.deb.b64",
+  "sha256": "1d37a28e29bc41a8499b007efd79d16abd778453eac756507d85f44819109930",
+  "notes": "深藍儀表板風：模型佔比圓環圖、漸層排行條"
 }

@@ -342,6 +342,106 @@ PlasmoidItem {
                     }
                 }
 
+                // Donut: model share (dashboard style)
+                SteveCard {
+                    visible: root.report !== null
+                        && root.report.top_models.length > 0
+                    PlasmaExtras.Heading {
+                        level: 3
+                        text: i18n("模型佔比（30 天）")
+                    }
+                    RowLayout {
+                        Layout.fillWidth: true
+                        spacing: 20
+                        Item {
+                            Layout.preferredWidth: 150
+                            Layout.preferredHeight: 150
+                            Canvas {
+                                id: donut
+                                anchors.fill: parent
+                                property var palette: ["#6c5ce7", "#3d8bfd",
+                                    "#ff8a3d", "#2ed3a6", "#b45cff", "#ffd23d"]
+                                onPaint: {
+                                    var ctx = getContext("2d");
+                                    ctx.reset();
+                                    if (!root.report) return;
+                                    var entries = root.report.top_models.slice(0, 6);
+                                    var cx = width / 2, cy = height / 2;
+                                    var r = Math.min(width, height) / 2 - 4;
+                                    var start = -Math.PI / 2;
+                                    for (var i = 0; i < entries.length; i++) {
+                                        var sweep = Math.PI * 2
+                                            * entries[i].share_30d_percent / 100;
+                                        ctx.beginPath();
+                                        ctx.moveTo(cx, cy);
+                                        ctx.arc(cx, cy, r, start, start + sweep);
+                                        ctx.closePath();
+                                        ctx.fillStyle = palette[i % palette.length];
+                                        ctx.fill();
+                                        start += sweep;
+                                    }
+                                    ctx.beginPath();
+                                    ctx.arc(cx, cy, r * 0.58, 0, Math.PI * 2);
+                                    ctx.fillStyle = "#182238";
+                                    ctx.fill();
+                                }
+                                Connections {
+                                    target: root
+                                    function onReportChanged() { donut.requestPaint(); }
+                                }
+                                Component.onCompleted: requestPaint()
+                            }
+                            ColumnLayout {
+                                anchors.centerIn: parent
+                                spacing: 0
+                                PlasmaComponents.Label {
+                                    Layout.alignment: Qt.AlignHCenter
+                                    text: root.report
+                                        ? root.fmt(root.report.totals["30d"].total) : ""
+                                    font.bold: true
+                                    font.pointSize: Kirigami.Theme.defaultFont.pointSize * 1.3
+                                }
+                                PlasmaComponents.Label {
+                                    Layout.alignment: Qt.AlignHCenter
+                                    text: i18n("30 天總量")
+                                    opacity: root.secondaryOpacity
+                                    font.pointSize: Kirigami.Theme.smallFont.pointSize
+                                }
+                            }
+                        }
+                        ColumnLayout {
+                            Layout.fillWidth: true
+                            spacing: 8
+                            Repeater {
+                                model: root.report
+                                    ? root.report.top_models.slice(0, 6) : []
+                                delegate: RowLayout {
+                                    Layout.fillWidth: true
+                                    spacing: 8
+                                    Rectangle {
+                                        width: 10
+                                        height: 10
+                                        radius: 3
+                                        color: ["#6c5ce7", "#3d8bfd", "#ff8a3d",
+                                                "#2ed3a6", "#b45cff", "#ffd23d"][index % 6]
+                                    }
+                                    PlasmaComponents.Label {
+                                        text: modelData.label
+                                        elide: Text.ElideRight
+                                        Layout.fillWidth: true
+                                        font.pointSize: Kirigami.Theme.smallFont.pointSize
+                                    }
+                                    PlasmaComponents.Label {
+                                        text: modelData.share_30d_percent.toFixed(1) + "%"
+                                        font.bold: true
+                                        font.pointSize: Kirigami.Theme.smallFont.pointSize
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+
                 // Codex rate-limit card
                 SteveCard {
                     visible: root.codexProvider !== null
@@ -448,7 +548,11 @@ PlasmoidItem {
                                             * Math.min(1, modelData.share_30d_percent / 100)
                                         height: parent.height
                                         radius: 2
-                                        color: root.accent
+                                        gradient: Gradient {
+                                            orientation: Gradient.Horizontal
+                                            GradientStop { position: 0; color: "#6c5ce7" }
+                                            GradientStop { position: 1; color: "#3d8bfd" }
+                                        }
                                         Behavior on width {
                                             NumberAnimation {
                                                 duration: 250

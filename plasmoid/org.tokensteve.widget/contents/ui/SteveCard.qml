@@ -10,11 +10,9 @@ Rectangle {
 
     Layout.fillWidth: true
     radius: 16
-    color: Kirigami.Theme.alternateBackgroundColor
+    color: "#182238"
     border.width: 1
-    border.color: Qt.rgba(Kirigami.Theme.textColor.r,
-                          Kirigami.Theme.textColor.g,
-                          Kirigami.Theme.textColor.b, 0.08)
+    border.color: "#2a3752"
     implicitHeight: inner.implicitHeight + 32
 
     ColumnLayout {
