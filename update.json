@@ -1,6 +1,6 @@
 {
-  "version": "0.4.3",
-  "deb_url": "https://api.github.com/repos/NoahKuowithme/tokensteve/contents/dist/tokensteve_0.4.3_amd64.deb.b64",
-  "sha256": "ad2add9fd4708c0caca86d4d7a399d00f110e20aaad3ab2521de82863c5d1f30",
-  "notes": "Steve 白底圓角不去背、tokensteve --setup 互動串接 API"
+  "version": "0.4.4",
+  "deb_url": "https://api.github.com/repos/NoahKuowithme/tokensteve/contents/dist/tokensteve_0.4.4_amd64.deb.b64",
+  "sha256": "2e7d6c88293b9f1336d01f8d1361baf43b11d03e34b1305b8b4c004c3e3bf577",
+  "notes": "支援 OpenCode v2 schema（session_message/session_v2，含 hermes-nous）"
 }

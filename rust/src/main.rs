@@ -16,7 +16,7 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::time::{SystemTime, UNIX_EPOCH};
 
-const VERSION: &str = "0.4.3";
+const VERSION: &str = "0.4.4";
 const CACHE_VERSION: u64 = 1;
 const PERIODS: [&str; 3] = ["today", "7d", "30d"];
 const PERIOD_LIMITS: [i64; 3] = [0, 6, 29];
@@ -1049,8 +1049,73 @@ fn collect_opencode(cache: &mut FileCache, keep: &mut HashSet<String>) -> Provid
                 })
                 .unwrap_or_default()
         };
+
+        // OpenCode v2 schema: session_message + session_v2
+        if columns("session_message").contains("data")
+            && !columns("session_v2").is_empty()
+        {
+            let cutoff_ms = (now_epoch() - 35 * 86_400) * 1000;
+            let query = format!(
+                "SELECT m.time_created AS ts, m.session_id AS session_id, \
+                 COALESCE(s.directory, '') AS place, COALESCE(s.title, '') AS title, \
+                 COALESCE(json_extract(m.data, '$.model.id'), \
+                          json_extract(s.model, '$.id'), '') AS model, \
+                 COALESCE(json_extract(m.data, '$.model.providerID'), \
+                          json_extract(s.model, '$.providerID'), '') AS provider_id, \
+                 COALESCE(json_extract(m.data, '$.tokens.input'), 0) AS input, \
+                 COALESCE(json_extract(m.data, '$.tokens.output'), 0) AS output, \
+                 COALESCE(json_extract(m.data, '$.tokens.reasoning'), 0) AS reasoning, \
+                 COALESCE(json_extract(m.data, '$.tokens.cache.read'), 0) AS cache_read, \
+                 COALESCE(json_extract(m.data, '$.tokens.cache.write'), 0) AS cache_write, \
+                 COALESCE(json_extract(m.data, '$.cost'), 0) AS cost \
+                 FROM session_message m \
+                 LEFT JOIN session_v2 s ON s.id = m.session_id \
+                 WHERE m.type = 'assistant' AND m.time_created >= {cutoff_ms} \
+                   AND json_extract(m.data, '$.tokens') IS NOT NULL;"
+            );
+            if let Some(rows) = sqlite_json(&db_path, &query) {
+                for row in &rows {
+                    let cache_read = num(row.get("cache_read"));
+                    let input = num(row.get("input"))
+                        + cache_read
+                        + num(row.get("cache_write"));
+                    let output = num(row.get("output")) + num(row.get("reasoning"));
+                    if input + output == 0 {
+                        continue;
+                    }
+                    let usage = Usage {
+                        input,
+                        cached: cache_read,
+                        output,
+                        reasoning: num(row.get("reasoning")),
+                        total: input + output,
+                        requests: 1,
+                        cost_usd: row.get("cost").and_then(|v| v.as_f64()).unwrap_or(0.0),
+                    };
+                    let provider_id = str_field(row, "provider_id");
+                    let model = str_field(row, "model");
+                    let label = match (provider_id.is_empty(), model.is_empty()) {
+                        (false, false) => format!("{provider_id}/{model}"),
+                        (false, true) => provider_id,
+                        (true, false) => model,
+                        (true, true) => "unknown".to_string(),
+                    };
+                    let title: String =
+                        str_field(row, "title").chars().take(60).collect();
+                    provider.add(
+                        row.get("ts").and_then(parse_ts),
+                        &usage,
+                        &label,
+                        &str_field(row, "place"),
+                        &str_field(row, "session_id"),
+                        &title,
+                    );
+                }
+                used_db = true;
+            }
+        }
         let msg_cols = columns("message");
-        if msg_cols.contains("data") {
+        if !used_db && msg_cols.contains("data") {
             let ses_cols = columns("session");
             let proj_cols = columns("project");
             let mut place_expr = "''".to_string();
