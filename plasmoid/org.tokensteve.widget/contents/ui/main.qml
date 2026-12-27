@@ -39,6 +39,7 @@ PlasmoidItem {
     property int panelMode: 0
     property var nowPlaying: null
     property int musicMiss: 0
+    property real waveTick: 0
 
     Component.onCompleted: {
         talkExecutable.connectSource(
@@ -416,6 +417,14 @@ PlasmoidItem {
     }
 
     Timer {
+        interval: 50
+        running: root.nowPlaying !== null
+            && root.nowPlaying.status === "Playing"
+        repeat: true
+        onTriggered: root.waveTick += 50
+    }
+
+    Timer {
         interval: 250
         running: root.nowPlaying !== null
             && root.nowPlaying.status === "Playing"
@@ -514,27 +523,16 @@ PlasmoidItem {
                         && root.nowPlaying.status === "Playing"
                     spacing: 2
                     Repeater {
-                        model: 4
+                        model: 5
                         delegate: Rectangle {
-                            width: 3
+                            width: 3.5
                             radius: 2
                             color: "#1ed760"
-                            height: 6 + (index % 3) * 4
-                            SequentialAnimation on height {
-                                running: root.nowPlaying !== null
-                                    && root.nowPlaying.status === "Playing"
-                                loops: Animation.Infinite
-                                NumberAnimation {
-                                    to: 16 - index * 2
-                                    duration: 300 + index * 90
-                                    easing.type: Easing.InOutQuad
-                                }
-                                NumberAnimation {
-                                    to: 6
-                                    duration: 300 + index * 90
-                                    easing.type: Easing.InOutQuad
-                                }
-                            }
+                            anchors.verticalCenter: parent.verticalCenter
+                            height: 7 + 6 * Math.abs(Math.sin(
+                                root.waveTick / 280 + index * 1.35))
+                                + 3 * Math.abs(Math.sin(
+                                root.waveTick / 130 + index * 2.1))
                         }
                     }
                 }

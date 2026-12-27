@@ -1,6 +1,6 @@
 {
-  "version": "0.22.1",
-  "deb_url": "https://api.github.com/repos/NoahKuowithme/tokensteve/contents/dist/tokensteve_0.22.1_amd64.deb.b64",
-  "sha256": "df6f6c3e3d9e17938ccc175d4b35e5f30391c285379762ff5f086ec72a65550e",
-  "notes": "膠囊放大吃滿 panel 空間"
+  "version": "0.22.2",
+  "deb_url": "https://api.github.com/repos/NoahKuowithme/tokensteve/contents/dist/tokensteve_0.22.2_amd64.deb.b64",
+  "sha256": "1e2afaefcdfff9e414eb0fad26834ecf60d50ac3b145be8f64d0c688248d0b40",
+  "notes": "自然波形、膠囊放大、歌詞右側"
 }
