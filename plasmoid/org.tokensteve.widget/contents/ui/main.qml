@@ -462,7 +462,7 @@ PlasmoidItem {
             border.width: 1
             border.color: Qt.rgba(1, 1, 1, 0.14)
             implicitWidth: pillRow.implicitWidth + 24
-            implicitHeight: Math.max(56, pillRow.implicitHeight + 16)
+            implicitHeight: Math.max(46, pillRow.implicitHeight + 10)
             Behavior on implicitWidth {
                 SpringAnimation { spring: 5.2; damping: 0.32; epsilon: 0.1 }
             }
@@ -475,9 +475,9 @@ PlasmoidItem {
                 anchors.centerIn: parent
                 spacing: 10
                 Rectangle {
-                    Layout.preferredWidth: 44
-                    Layout.preferredHeight: 44
-                    radius: 12
+                    Layout.preferredWidth: 36
+                    Layout.preferredHeight: 36
+                    radius: 10
                     clip: true
                     color: "transparent"
                     Image {
@@ -1103,11 +1103,17 @@ PlasmoidItem {
                         visible: root.nowPlaying !== null
                         Layout.fillWidth: true
                         spacing: 16
-                        Image {
-                            source: root.nowPlaying ? root.nowPlaying.art : ""
-                            fillMode: Image.PreserveAspectCrop
-                            Layout.preferredWidth: 76
-                            Layout.preferredHeight: 76
+                        Rectangle {
+                            Layout.preferredWidth: 88
+                            Layout.preferredHeight: 88
+                            radius: 16
+                            clip: true
+                            color: "#2c2c2e"
+                            Image {
+                                anchors.fill: parent
+                                source: root.nowPlaying ? root.nowPlaying.art : ""
+                                fillMode: Image.PreserveAspectCrop
+                            }
                         }
                         ColumnLayout {
                             Layout.fillWidth: true
@@ -1115,12 +1121,13 @@ PlasmoidItem {
                             PlasmaComponents.Label {
                                 text: root.nowPlaying ? root.nowPlaying.title : ""
                                 font.bold: true
+                                font.pointSize: Kirigami.Theme.defaultFont.pointSize * 1.4
                                 elide: Text.ElideRight
                                 Layout.fillWidth: true
                             }
                             PlasmaComponents.Label {
                                 text: root.nowPlaying
-                                    ? root.nowPlaying.artist + " · " + root.nowPlaying.player : ""
+                                    ? root.nowPlaying.artist : ""
                                 opacity: root.secondaryOpacity
                                 elide: Text.ElideRight
                                 Layout.fillWidth: true
@@ -1182,8 +1189,9 @@ PlasmoidItem {
                         spacing: 36
                         PlasmaComponents.ToolButton {
                             icon.name: "media-skip-backward"
-                            Layout.preferredWidth: 48
-                            Layout.preferredHeight: 48
+                            flat: true
+                            Layout.preferredWidth: 64
+                            Layout.preferredHeight: 64
                             onClicked: musicExecutable.connectSource(
                                 "playerctl previous")
                         }
@@ -1191,15 +1199,17 @@ PlasmoidItem {
                             icon.name: root.nowPlaying
                                 && root.nowPlaying.status === "Playing"
                                 ? "media-playback-pause" : "media-playback-start"
-                            Layout.preferredWidth: 56
-                            Layout.preferredHeight: 56
+                            flat: true
+                            Layout.preferredWidth: 72
+                            Layout.preferredHeight: 72
                             onClicked: musicExecutable.connectSource(
                                 "playerctl play-pause")
                         }
                         PlasmaComponents.ToolButton {
                             icon.name: "media-skip-forward"
-                            Layout.preferredWidth: 48
-                            Layout.preferredHeight: 48
+                            flat: true
+                            Layout.preferredWidth: 64
+                            Layout.preferredHeight: 64
                             onClicked: musicExecutable.connectSource(
                                 "playerctl next")
                         }

@@ -1,6 +1,6 @@
 {
-  "version": "0.20.1",
-  "deb_url": "https://api.github.com/repos/NoahKuowithme/tokensteve/contents/dist/tokensteve_0.20.1_amd64.deb.b64",
-  "sha256": "8c209195680ae9ac9f3f76d1b6c2fb54ff65f2970c42420d7f9a92e9f596f3d2",
-  "notes": "膠囊放大、封面裁切、通知接手"
+  "version": "0.20.2",
+  "deb_url": "https://api.github.com/repos/NoahKuowithme/tokensteve/contents/dist/tokensteve_0.20.2_amd64.deb.b64",
+  "sha256": "562ccc5b5e88f113b4744e2039b67f5760067bba93d5c943566a2079fb431fd4",
+  "notes": "通知解析修正、音樂卡版式、膠囊尺寸"
 }
