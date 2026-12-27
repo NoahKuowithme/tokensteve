@@ -35,6 +35,60 @@ PlasmoidItem {
     property bool recentChange: false
     property int steveFrame: 0
     property int rankTab: 0
+    property int panelMode: 0
+    property var nowPlaying: null
+    property var lyricLines: []
+    property string lyricTrack: ""
+
+    function fetchLyrics() {
+        if (!root.nowPlaying) return;
+        var key = root.nowPlaying.artist + "|" + root.nowPlaying.title;
+        if (key === root.lyricTrack) return;
+        root.lyricTrack = key;
+        root.lyricLines = [];
+        var xhr = new XMLHttpRequest();
+        var url = "https://lrclib.net/api/get?artist_name="
+            + encodeURIComponent(root.nowPlaying.artist)
+            + "&track_name=" + encodeURIComponent(root.nowPlaying.title);
+        xhr.onreadystatechange = function () {
+            if (xhr.readyState !== XMLHttpRequest.DONE || xhr.status !== 200)
+                return;
+            try {
+                var data = JSON.parse(xhr.responseText);
+                var text = data.syncedLyrics || data.plainLyrics || "";
+                var lines = [];
+                text.split("\n").forEach(function (line) {
+                    var m = line.match(/\[(\d+):(\d+(?:\.\d+)?)\]\s*(.*)/);
+                    if (m) {
+                        lines.push({ time: parseInt(m[1]) * 60 + parseFloat(m[2]),
+                                     text: m[3] });
+                    } else if (line.trim().length > 0) {
+                        lines.push({ time: -1, text: line.trim() });
+                    }
+                });
+                root.lyricLines = lines;
+            } catch (e) {}
+        };
+        xhr.open("GET", url);
+        xhr.send();
+    }
+
+    function currentLyricIndex() {
+        if (!root.nowPlaying || root.lyricLines.length === 0) return -1;
+        var pos = root.nowPlaying.position;
+        var idx = -1;
+        for (var i = 0; i < root.lyricLines.length; i++) {
+            if (root.lyricLines[i].time >= 0 && root.lyricLines[i].time <= pos)
+                idx = i;
+        }
+        return idx;
+    }
+
+    function fmtTime(seconds) {
+        var s = Math.max(0, Math.floor(seconds || 0));
+        return Math.floor(s / 60) + ":" + ("0" + (s % 60)).slice(-2);
+    }
+
     property int speechIndex: 0
     property string speechText: ""
     property real lastQuotaPercent: -1
@@ -225,6 +279,39 @@ PlasmoidItem {
         }
     }
 
+    Plasma5Support.DataSource {
+        id: musicExecutable
+        engine: "executable"
+        connectedSources: []
+        onNewData: function(sourceName, data) {
+            musicExecutable.disconnectSource(sourceName);
+            var stdout = (data["stdout"] || "").trim();
+            if (stdout.length === 0) {
+                root.nowPlaying = null;
+                return;
+            }
+            var parts = stdout.split("\t");
+            if (parts.length >= 7) {
+                root.nowPlaying = {
+                    player: parts[0], status: parts[1], title: parts[2],
+                    artist: parts[3], art: parts[4],
+                    position: parseFloat(parts[5]) || 0,
+                    length: parseFloat(parts[6]) || 0
+                };
+                root.fetchLyrics();
+            }
+        }
+    }
+
+    Timer {
+        interval: 2000
+        running: true
+        repeat: true
+        triggeredOnStart: true
+        onTriggered: musicExecutable.connectSource(
+            "playerctl -a metadata --format '{{playerName}}\t{{status}}\t{{title}}\t{{artist}}\t{{mpris:artUrl}}\t{{position}}\t{{mpris:length}}' 2>/dev/null | head -1 | awk -F'\t' 'BEGIN{OFS=\"\t\"} {print $1,$2,$3,$4,$5,$6/1000000,$7/1000000}'")
+    }
+
     Timer {
         interval: 6 * 60 * 60000
         running: true
@@ -254,26 +341,78 @@ PlasmoidItem {
     onExpandedChanged: if (expanded) root.refresh(false)
 
     compactRepresentation: MouseArea {
-        Layout.minimumWidth: compactRow.implicitWidth
-        Layout.minimumHeight: compactRow.implicitHeight
+        Layout.minimumWidth: pill.implicitWidth
+        Layout.minimumHeight: pill.implicitHeight
         onClicked: root.expanded = !root.expanded
 
-        RowLayout {
-            id: compactRow
+        Rectangle {
+            id: pill
             anchors.fill: parent
-            spacing: 4
-            Image {
-                source: Qt.resolvedUrl("../images/steve-" + root.steveFrame + ".png")
-                fillMode: Image.PreserveAspectFit
-                smooth: false
-                Layout.preferredWidth: Kirigami.Units.iconSizes.medium
-                Layout.preferredHeight: Kirigami.Units.iconSizes.medium
-            }
-            PlasmaComponents.Label {
-                visible: root.showLabel
-                text: root.compactText()
-                font.bold: true
-                color: root.recentChange ? root.accent : Kirigami.Theme.textColor
+            radius: height / 2
+            color: "#000000"
+            border.width: 1
+            border.color: Qt.rgba(1, 1, 1, 0.14)
+            implicitWidth: pillRow.implicitWidth + 20
+            implicitHeight: Math.max(32, pillRow.implicitHeight + 8)
+
+            RowLayout {
+                id: pillRow
+                anchors.centerIn: parent
+                spacing: 8
+                Image {
+                    source: root.nowPlaying && root.nowPlaying.art
+                        ? root.nowPlaying.art
+                        : Qt.resolvedUrl("../images/steve-" + root.steveFrame + ".png")
+                    fillMode: Image.PreserveAspectCrop
+                    smooth: false
+                    Layout.preferredWidth: 24
+                    Layout.preferredHeight: 24
+                }
+                PlasmaComponents.Label {
+                    visible: root.showLabel
+                    text: root.nowPlaying
+                        ? root.nowPlaying.title : root.compactText()
+                    elide: Text.ElideRight
+                    Layout.maximumWidth: 180
+                    font.bold: true
+                    color: "#ffffff"
+                }
+                Row {
+                    visible: root.nowPlaying !== null
+                        && root.nowPlaying.status === "Playing"
+                    spacing: 2
+                    Repeater {
+                        model: 4
+                        delegate: Rectangle {
+                            width: 3
+                            radius: 2
+                            color: "#1ed760"
+                            height: 6 + (index % 3) * 4
+                            SequentialAnimation on height {
+                                running: root.nowPlaying !== null
+                                    && root.nowPlaying.status === "Playing"
+                                loops: Animation.Infinite
+                                NumberAnimation {
+                                    to: 16 - index * 2
+                                    duration: 300 + index * 90
+                                    easing.type: Easing.InOutQuad
+                                }
+                                NumberAnimation {
+                                    to: 6
+                                    duration: 300 + index * 90
+                                    easing.type: Easing.InOutQuad
+                                }
+                            }
+                        }
+                    }
+                }
+                PlasmaComponents.Label {
+                    visible: root.nowPlaying !== null
+                    text: root.compactText()
+                    color: "#ffd23d"
+                    font.bold: true
+                    font.pointSize: Kirigami.Theme.smallFont.pointSize
+                }
             }
         }
     }
@@ -339,6 +478,19 @@ PlasmoidItem {
                         }
                     }
                 }
+                RowLayout {
+                    spacing: 4
+                    Repeater {
+                        model: [i18n("Token"), i18n("音樂")]
+                        delegate: PlasmaComponents.Button {
+                            text: modelData
+                            checkable: true
+                            checked: root.panelMode === index
+                            Layout.minimumHeight: 40
+                            onClicked: root.panelMode = index
+                        }
+                    }
+                }
                 PlasmaComponents.BusyIndicator {
                     running: root.loading
                     visible: root.loading
@@ -362,11 +514,12 @@ PlasmoidItem {
             id: flick
             anchors.fill: parent
             contentWidth: width
-            contentHeight: column.implicitHeight
+            contentHeight: root.panelMode === 0 ? column.implicitHeight : musicColumn.implicitHeight
             clip: true
 
             ColumnLayout {
                 id: column
+                visible: root.panelMode === 0
                 width: flick.width - 32
                 x: 16
                 spacing: 20
@@ -794,6 +947,124 @@ PlasmoidItem {
                         : ""
                     opacity: root.secondaryOpacity
                     font.pointSize: Kirigami.Theme.smallFont.pointSize
+                }
+            }
+
+            ColumnLayout {
+                id: musicColumn
+                visible: root.panelMode === 1
+                width: flick.width - 32
+                x: 16
+                spacing: 20
+
+                SteveCard {
+                    PlasmaComponents.Label {
+                        visible: !root.nowPlaying
+                        text: i18n("沒有偵測到播放中的音樂（Spotify 或其他 MPRIS 播放器）")
+                        wrapMode: Text.WordWrap
+                        Layout.fillWidth: true
+                    }
+                    RowLayout {
+                        visible: root.nowPlaying !== null
+                        Layout.fillWidth: true
+                        spacing: 16
+                        Image {
+                            source: root.nowPlaying ? root.nowPlaying.art : ""
+                            fillMode: Image.PreserveAspectCrop
+                            Layout.preferredWidth: 72
+                            Layout.preferredHeight: 72
+                        }
+                        ColumnLayout {
+                            Layout.fillWidth: true
+                            spacing: 2
+                            PlasmaComponents.Label {
+                                text: root.nowPlaying ? root.nowPlaying.title : ""
+                                font.bold: true
+                                elide: Text.ElideRight
+                                Layout.fillWidth: true
+                            }
+                            PlasmaComponents.Label {
+                                text: root.nowPlaying
+                                    ? root.nowPlaying.artist + " · " + root.nowPlaying.player : ""
+                                opacity: root.secondaryOpacity
+                                elide: Text.ElideRight
+                                Layout.fillWidth: true
+                            }
+                            PlasmaComponents.Label {
+                                text: root.nowPlaying
+                                    ? root.fmtTime(root.nowPlaying.position) + " / "
+                                        + root.fmtTime(root.nowPlaying.length) : ""
+                                opacity: root.secondaryOpacity
+                                font.pointSize: Kirigami.Theme.smallFont.pointSize
+                            }
+                        }
+                    }
+                    Rectangle {
+                        visible: root.nowPlaying !== null
+                        Layout.fillWidth: true
+                        height: 5
+                        radius: 3
+                        color: Qt.rgba(1, 1, 1, 0.15)
+                        Rectangle {
+                            width: parent.width * (root.nowPlaying
+                                && root.nowPlaying.length > 0
+                                ? Math.min(1, root.nowPlaying.position
+                                               / root.nowPlaying.length) : 0)
+                            height: parent.height
+                            radius: 3
+                            color: "#1ed760"
+                        }
+                    }
+                    RowLayout {
+                        visible: root.nowPlaying !== null
+                        Layout.alignment: Qt.AlignHCenter
+                        spacing: 24
+                        PlasmaComponents.ToolButton {
+                            icon.name: "media-skip-backward"
+                            Layout.preferredWidth: 48
+                            Layout.preferredHeight: 48
+                            onClicked: musicExecutable.connectSource(
+                                "playerctl previous")
+                        }
+                        PlasmaComponents.ToolButton {
+                            icon.name: root.nowPlaying
+                                && root.nowPlaying.status === "Playing"
+                                ? "media-playback-pause" : "media-playback-start"
+                            Layout.preferredWidth: 56
+                            Layout.preferredHeight: 56
+                            onClicked: musicExecutable.connectSource(
+                                "playerctl play-pause")
+                        }
+                        PlasmaComponents.ToolButton {
+                            icon.name: "media-skip-forward"
+                            Layout.preferredWidth: 48
+                            Layout.preferredHeight: 48
+                            onClicked: musicExecutable.connectSource(
+                                "playerctl next")
+                        }
+                    }
+                }
+
+                SteveCard {
+                    visible: root.nowPlaying !== null
+                    PlasmaExtras.Heading { level: 3; text: i18n("歌詞") }
+                    PlasmaComponents.Label {
+                        visible: root.lyricLines.length === 0
+                        text: i18n("找不到歌詞（LRCLIB）")
+                        opacity: root.secondaryOpacity
+                    }
+                    Repeater {
+                        model: root.lyricLines
+                        delegate: PlasmaComponents.Label {
+                            text: modelData.text
+                            wrapMode: Text.WordWrap
+                            Layout.fillWidth: true
+                            font.bold: index === root.currentLyricIndex()
+                            opacity: index === root.currentLyricIndex() ? 1 : 0.55
+                            color: index === root.currentLyricIndex()
+                                ? "#1ed760" : Kirigami.Theme.textColor
+                        }
+                    }
                 }
             }
         }

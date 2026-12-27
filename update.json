@@ -1,6 +1,6 @@
 {
-  "version": "0.12.1",
-  "deb_url": "https://api.github.com/repos/NoahKuowithme/tokensteve/contents/dist/tokensteve_0.12.1_amd64.deb.b64",
-  "sha256": "6c007f0fdafd7899e1fc5bb0d2587dc819de82031242fdff98679de5e21ebf16",
-  "notes": "Steve 說話同步桌面通知"
+  "version": "0.13.0",
+  "deb_url": "https://api.github.com/repos/NoahKuowithme/tokensteve/contents/dist/tokensteve_0.13.0_amd64.deb.b64",
+  "sha256": "9fac6df5706f807a94aa479e05596901782a6f66d3b7ead3f692e4f48c580a39",
+  "notes": "Dynamic Island 膠囊、Spotify/MPRIS 音樂歌詞區"
 }
