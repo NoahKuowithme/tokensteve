@@ -1,6 +1,6 @@
 {
-  "version": "0.17.2",
-  "deb_url": "https://api.github.com/repos/NoahKuowithme/tokensteve/contents/dist/tokensteve_0.17.2_amd64.deb.b64",
-  "sha256": "ed1cb96fcf8950b285296dec3b532303df11add0a95002cccb30ebd7150f3e96",
-  "notes": "無 token 更新（公開 repo 時）"
+  "version": "0.18.0",
+  "deb_url": "https://api.github.com/repos/NoahKuowithme/tokensteve/contents/dist/tokensteve_0.18.0_amd64.deb.b64",
+  "sha256": "d47800177d7b0dd299ce5634bb9611cc90b5ce9e45dcbcbe082fb2d607b3b1a9",
+  "notes": "進度條跳播、歌詞跟隨視窗"
 }

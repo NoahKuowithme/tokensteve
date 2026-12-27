@@ -355,7 +355,7 @@ PlasmoidItem {
         repeat: true
         triggeredOnStart: true
         onTriggered: musicExecutable.connectSource(
-            "playerctl -a metadata --format '{{playerName}}\t{{status}}\t{{title}}\t{{artist}}\t{{mpris:artUrl}}\t{{position}}\t{{mpris:length}}' 2>/dev/null | head -1 | awk -F'\t' 'BEGIN{OFS=\"\t\"} {print $1,$2,$3,$4,$5,$6/1000000,$7/1000000}'")
+            "playerctl metadata --format '{{playerName}}\t{{status}}\t{{title}}\t{{artist}}\t{{mpris:artUrl}}\t{{position}}\t{{mpris:length}}' 2>/dev/null | head -1 | awk -F'\t' 'BEGIN{OFS=\"\t\"} {print $1,$2,$3,$4,$5,$6/1000000,$7/1000000}'")
     }
 
     Timer {
@@ -1074,7 +1074,7 @@ PlasmoidItem {
                             }
                             PlasmaComponents.Label {
                                 text: root.nowPlaying
-                                    ? root.fmtTime(root.nowPlaying.position) + " / "
+                                    ? root.fmtTime(root.localPosition) + " / "
                                         + root.fmtTime(root.nowPlaying.length) : ""
                                 opacity: root.secondaryOpacity
                                 font.pointSize: Kirigami.Theme.smallFont.pointSize
@@ -1082,17 +1082,33 @@ PlasmoidItem {
                         }
                     }
                     Rectangle {
+                        id: seekBar
                         visible: root.nowPlaying !== null
                         Layout.fillWidth: true
-                        height: 5
-                        radius: 3
+                        height: 14
+                        radius: 7
                         color: Qt.rgba(1, 1, 1, 0.15)
+                        MouseArea {
+                            anchors.fill: parent
+                            onClicked: function (mouse) {
+                                if (!root.nowPlaying
+                                        || root.nowPlaying.length <= 0)
+                                    return;
+                                var target = mouse.x / seekBar.width
+                                    * root.nowPlaying.length;
+                                root.localPosition = target;
+                                musicExecutable.connectSource(
+                                    "playerctl position "
+                                    + target.toFixed(1));
+                            }
+                        }
                         Rectangle {
                             width: parent.width * (root.nowPlaying
                                 && root.nowPlaying.length > 0
-                                ? Math.min(1, root.nowPlaying.position
+                                ? Math.min(1, root.localPosition
                                                / root.nowPlaying.length) : 0)
-                            height: parent.height
+                            height: 5
+                            anchors.verticalCenter: parent.verticalCenter
                             radius: 3
                             color: "#1ed760"
                         }
@@ -1138,12 +1154,18 @@ PlasmoidItem {
                     Repeater {
                         model: root.lyricLines
                         delegate: PlasmaComponents.Label {
+                            property int cur: root.currentLyricIndex()
+                            visible: cur < 0 || (index >= cur - 2
+                                                 && index <= cur + 4)
                             text: modelData.text
                             wrapMode: Text.WordWrap
                             Layout.fillWidth: true
-                            font.bold: index === root.currentLyricIndex()
-                            opacity: index === root.currentLyricIndex() ? 1 : 0.55
-                            color: index === root.currentLyricIndex()
+                            font.bold: index === cur
+                            font.pointSize: index === cur
+                                ? Kirigami.Theme.defaultFont.pointSize * 1.25
+                                : Kirigami.Theme.defaultFont.pointSize
+                            opacity: index === cur ? 1 : 0.55
+                            color: index === cur
                                 ? "#1ed760" : Kirigami.Theme.textColor
                         }
                     }
