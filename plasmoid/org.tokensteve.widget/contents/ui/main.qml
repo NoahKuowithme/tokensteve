@@ -19,7 +19,9 @@ PlasmoidItem {
     property var report: null
     property bool loading: false
     property string errorText: ""
-    readonly property color accent: "#ff7a1a"
+    readonly property string themeName: plasmoid.configuration.theme || "glass"
+    readonly property color accent: themeName === "orange" ? "#ff7a1a"
+        : themeName === "light" ? "#0071e3" : "#6c5ce7"
     readonly property real secondaryOpacity: 0.72
     readonly property int refreshMinutes: plasmoid.configuration.refreshMinutes || 5
     readonly property string compactMode: plasmoid.configuration.compactMode || "today"
@@ -32,6 +34,7 @@ PlasmoidItem {
     property real lastToday: -1
     property bool recentChange: false
     property int steveFrame: 0
+    property int rankTab: 0
 
     // Frame-cycled Steve (PNG frames, no GIF plugin dependency)
     Timer {
@@ -514,67 +517,78 @@ PlasmoidItem {
                     }
                 }
 
-                // Ranking cards: models / places / sessions
-                Repeater {
-                    model: root.report ? [
-                        { title: i18n("燒最兇的模型（30 天）"), entries: root.report.top_models },
-                        { title: i18n("燒最兇的地方／專案（30 天）"), entries: root.report.top_places },
-                        { title: i18n("燒最兇的 session（30 天）"), entries: root.report.top_sessions }
-                    ] : []
-                    delegate: SteveCard {
-                        visible: modelData.entries.length > 0
-                        PlasmaExtras.Heading { level: 3; text: modelData.title }
+                // Ranking tabs: models / places / sessions
+                SteveCard {
+                    visible: root.report !== null
+                    RowLayout {
+                        Layout.fillWidth: true
+                        spacing: 6
                         Repeater {
-                            model: (modelData.entries || []).slice(0, 5)
-                            delegate: ColumnLayout {
+                            model: [i18n("模型"), i18n("專案"), i18n("Session")]
+                            delegate: PlasmaComponents.Button {
+                                text: modelData
+                                checkable: true
+                                checked: root.rankTab === index
                                 Layout.fillWidth: true
-                                spacing: 4
-                                RowLayout {
-                                    Layout.fillWidth: true
-                                    spacing: 8
-                                    PlasmaComponents.Label {
-                                        text: modelData.label
-                                        elide: Text.ElideRight
-                                        Layout.fillWidth: true
-                                        font.bold: true
-                                    }
-                                    PlasmaComponents.Label {
-                                        text: root.fmt(modelData.periods["30d"].total)
-                                            + " · " + modelData.share_30d_percent.toFixed(1) + "%"
-                                    }
-                                }
+                                Layout.minimumHeight: 40
+                                onClicked: root.rankTab = index
+                            }
+                        }
+                    }
+                    Repeater {
+                        model: root.report ? (root.rankTab === 0
+                            ? root.report.top_models
+                            : root.rankTab === 1
+                                ? root.report.top_places
+                                : root.report.top_sessions).slice(0, 5) : []
+                        delegate: ColumnLayout {
+                            Layout.fillWidth: true
+                            spacing: 4
+                            RowLayout {
+                                Layout.fillWidth: true
+                                spacing: 8
                                 PlasmaComponents.Label {
-                                    text: modelData.provider
-                                        + i18n(" · 今天 ") + root.fmt(modelData.periods.today.total)
-                                        + (modelData.detail && modelData.detail !== modelData.label
-                                            ? " · " + modelData.detail : "")
-                                    opacity: root.secondaryOpacity
+                                    text: (index + 1) + ". " + modelData.label
                                     elide: Text.ElideRight
                                     Layout.fillWidth: true
-                                    font.pointSize: Kirigami.Theme.smallFont.pointSize
+                                    font.bold: true
                                 }
+                                PlasmaComponents.Label {
+                                    text: root.fmt(modelData.periods["30d"].total)
+                                        + " · " + modelData.share_30d_percent.toFixed(1) + "%"
+                                }
+                            }
+                            PlasmaComponents.Label {
+                                text: modelData.provider
+                                    + i18n(" · 今天 ") + root.fmt(modelData.periods.today.total)
+                                    + (modelData.detail && modelData.detail !== modelData.label
+                                        ? " · " + modelData.detail : "")
+                                opacity: root.secondaryOpacity
+                                elide: Text.ElideRight
+                                Layout.fillWidth: true
+                                font.pointSize: Kirigami.Theme.smallFont.pointSize
+                            }
+                            Rectangle {
+                                Layout.fillWidth: true
+                                height: 5
+                                radius: 3
+                                color: Qt.rgba(Kirigami.Theme.textColor.r,
+                                               Kirigami.Theme.textColor.g,
+                                               Kirigami.Theme.textColor.b, 0.12)
                                 Rectangle {
-                                    Layout.fillWidth: true
-                                    height: 4
-                                    radius: 2
-                                    color: Qt.rgba(Kirigami.Theme.textColor.r,
-                                                   Kirigami.Theme.textColor.g,
-                                                   Kirigami.Theme.textColor.b, 0.12)
-                                    Rectangle {
-                                        width: parent.width
-                                            * Math.min(1, modelData.share_30d_percent / 100)
-                                        height: parent.height
-                                        radius: 2
-                                        gradient: Gradient {
-                                            orientation: Gradient.Horizontal
-                                            GradientStop { position: 0; color: "#6c5ce7" }
-                                            GradientStop { position: 1; color: "#3d8bfd" }
-                                        }
-                                        Behavior on width {
-                                            NumberAnimation {
-                                                duration: 250
-                                                easing.type: Easing.OutCubic
-                                            }
+                                    width: parent.width
+                                        * Math.min(1, modelData.share_30d_percent / 100)
+                                    height: parent.height
+                                    radius: 3
+                                    gradient: Gradient {
+                                        orientation: Gradient.Horizontal
+                                        GradientStop { position: 0; color: "#6c5ce7" }
+                                        GradientStop { position: 1; color: "#3d8bfd" }
+                                    }
+                                    Behavior on width {
+                                        NumberAnimation {
+                                            duration: 250
+                                            easing.type: Easing.OutCubic
                                         }
                                     }
                                 }

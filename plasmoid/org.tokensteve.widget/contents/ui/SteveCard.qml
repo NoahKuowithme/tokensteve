@@ -1,6 +1,7 @@
-// Liquid Glass card: translucent gradient, specular top edge, soft border.
+// Themed card: glass / navy / orange / light.
 import QtQuick
 import QtQuick.Layouts
+import org.kde.plasma.plasmoid
 import org.kde.kirigami as Kirigami
 
 Rectangle {
@@ -8,18 +9,40 @@ Rectangle {
     default property alias content: inner.data
     property alias spacing: inner.spacing
 
+    readonly property string themeName: Plasmoid.configuration.theme || "glass"
+    readonly property var palette: ({
+        "glass":  { top: Qt.rgba(0.55, 0.65, 0.95, 0.16),
+                    mid: Qt.rgba(0.35, 0.45, 0.80, 0.10),
+                    bottom: Qt.rgba(0.20, 0.28, 0.55, 0.14),
+                    border: Qt.rgba(1, 1, 1, 0.22),
+                    highlight: Qt.rgba(1, 1, 1, 0.45), radius: 20 },
+        "navy":   { top: "#1b2740", mid: "#182238", bottom: "#141d30",
+                    border: "#2a3752", highlight: Qt.rgba(1, 1, 1, 0.10),
+                    radius: 16 },
+        "orange": { top: "#26221f", mid: "#211d1a", bottom: "#1c1917",
+                    border: Qt.rgba(1, 0.48, 0.10, 0.35),
+                    highlight: Qt.rgba(1, 0.48, 0.10, 0.55), radius: 16 },
+        "light":  { top: "#ffffff", mid: "#f5f5f7", bottom: "#ececf0",
+                    border: Qt.rgba(0, 0, 0, 0.10),
+                    highlight: Qt.rgba(1, 1, 1, 0.9), radius: 16 }
+    })[themeName] || ({
+        top: Qt.rgba(0.55, 0.65, 0.95, 0.16),
+        mid: Qt.rgba(0.35, 0.45, 0.80, 0.10),
+        bottom: Qt.rgba(0.20, 0.28, 0.55, 0.14),
+        border: Qt.rgba(1, 1, 1, 0.22),
+        highlight: Qt.rgba(1, 1, 1, 0.45), radius: 20 })
+
     Layout.fillWidth: true
-    radius: 20
+    radius: palette.radius
     gradient: Gradient {
-        GradientStop { position: 0.0; color: Qt.rgba(0.55, 0.65, 0.95, 0.16) }
-        GradientStop { position: 0.5; color: Qt.rgba(0.35, 0.45, 0.80, 0.10) }
-        GradientStop { position: 1.0; color: Qt.rgba(0.20, 0.28, 0.55, 0.14) }
+        GradientStop { position: 0.0; color: card.palette.top }
+        GradientStop { position: 0.5; color: card.palette.mid }
+        GradientStop { position: 1.0; color: card.palette.bottom }
     }
     border.width: 1
-    border.color: Qt.rgba(1, 1, 1, 0.22)
+    border.color: palette.border
     implicitHeight: inner.implicitHeight + 32
 
-    // Specular highlight along the top edge
     Rectangle {
         anchors.top: parent.top
         anchors.left: parent.left
@@ -29,7 +52,7 @@ Rectangle {
         anchors.rightMargin: 20
         height: 1
         radius: 1
-        color: Qt.rgba(1, 1, 1, 0.45)
+        color: card.palette.highlight
     }
 
     ColumnLayout {

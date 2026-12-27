@@ -10,6 +10,7 @@ Kirigami.FormLayout {
     property alias cfg_showLabel: showLabelCheck.checked
     property alias cfg_animateSteve: animateSteveCheck.checked
     property string cfg_compactMode: "today"
+    property string cfg_theme: "glass"
 
     QQC2.SpinBox {
         id: refreshSpin
@@ -30,6 +31,21 @@ Kirigami.FormLayout {
         ]
         Component.onCompleted: currentIndex = indexOfValue(page.cfg_compactMode)
         onActivated: page.cfg_compactMode = currentValue
+    }
+
+    QQC2.ComboBox {
+        id: themeCombo
+        Kirigami.FormData.label: i18n("面板主題:")
+        textRole: "text"
+        valueRole: "value"
+        model: [
+            { text: i18n("Liquid Glass"), value: "glass" },
+            { text: i18n("深藍儀表板"), value: "navy" },
+            { text: i18n("深色亮橘"), value: "orange" },
+            { text: i18n("Apple 淺色"), value: "light" }
+        ]
+        Component.onCompleted: currentIndex = indexOfValue(page.cfg_theme)
+        onActivated: page.cfg_theme = currentValue
     }
 
     QQC2.CheckBox {

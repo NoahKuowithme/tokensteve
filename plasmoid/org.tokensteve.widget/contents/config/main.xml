@@ -17,6 +17,10 @@
       <label>Show text next to the panel icon</label>
       <default>true</default>
     </entry>
+    <entry name="theme" type="String">
+      <label>Panel theme: glass, navy, orange or light</label>
+      <default>glass</default>
+    </entry>
     <entry name="animateSteve" type="Bool">
       <label>Animate Steve in the panel</label>
       <default>true</default>

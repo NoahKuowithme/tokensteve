@@ -1,6 +1,6 @@
 {
-  "version": "0.7.0",
-  "deb_url": "https://api.github.com/repos/NoahKuowithme/tokensteve/contents/dist/tokensteve_0.7.0_amd64.deb.b64",
-  "sha256": "83fdeb9ae545bd6a4b2a2281b0b0eb9ff9c2d0ad411ac19bcc5153959ca1370c",
-  "notes": "Liquid Glass 卡片、額度重置倒數"
+  "version": "0.8.0",
+  "deb_url": "https://api.github.com/repos/NoahKuowithme/tokensteve/contents/dist/tokensteve_0.8.0_amd64.deb.b64",
+  "sha256": "66cdf141b1b37b338d4e034b8f7e52c6800d8a5154a6cdfe338bd6270d0492a5",
+  "notes": "四種主題、排行分頁籤、Liquid Glass"
 }
