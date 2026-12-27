@@ -16,7 +16,7 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::time::{SystemTime, UNIX_EPOCH};
 
-const VERSION: &str = "0.13.0";
+const VERSION: &str = "0.14.0";
 const CACHE_VERSION: u64 = 1;
 const PERIODS: [&str; 3] = ["today", "7d", "30d"];
 const PERIOD_LIMITS: [i64; 3] = [0, 6, 29];
@@ -1520,8 +1520,30 @@ fn collect(refresh: bool, use_api: bool, use_cache: bool) -> Value {
         collect_opencode(&mut cache, &mut keep),
     ];
     if use_api {
+        for provider in providers.iter_mut() {
+            match provider.id.as_str() {
+                "claude-code" => apply_claude_quota(provider, refresh),
+                "gemini" => apply_gemini_quota(provider, refresh),
+                _ => {}
+            }
+            notify_quota_refill(provider);
+        }
         providers.push(collect_openai_api(&config, refresh));
         providers.push(collect_anthropic_api(&config, refresh));
+        if let Some(p) = key_provider_quota(
+            &config, refresh, "openrouter", "OpenRouter",
+            "openrouter_api_key", "OPENROUTER_API_KEY",
+            "https://openrouter.ai/api/v1/auth/key",
+        ) {
+            providers.push(p);
+        }
+        if let Some(p) = key_provider_quota(
+            &config, refresh, "deepseek", "DeepSeek",
+            "deepseek_api_key", "DEEPSEEK_API_KEY",
+            "https://api.deepseek.com/user/balance",
+        ) {
+            providers.push(p);
+        }
     }
     cache.save(&keep);
     let mut totals: [Bucket; 3] = Default::default();
@@ -1934,6 +1956,8 @@ fn setup() -> i32 {
         ("openai_admin_key", "OpenAI Admin key (sk-admin-…)"),
         ("anthropic_admin_key", "Anthropic Admin key"),
         ("github_token", "GitHub 唯讀 token (github_pat_…)"),
+        ("openrouter_api_key", "OpenRouter API key（可跳過）"),
+        ("deepseek_api_key", "DeepSeek API key（可跳過）"),
     ] {
         let current = config
             .get(key)
@@ -2125,4 +2149,247 @@ fn notify_quota_refill(provider: &Provider) {
         &path,
         serde_json::to_string(&Value::Object(current)).unwrap_or_default(),
     );
+}
+
+
+// --------------------------------------------------- provider quotas ------
+// Track every provider quota we can reach locally: GPT (Codex login),
+// Claude (Claude Code OAuth), Gemini (Gemini CLI OAuth / Code Assist),
+// OpenRouter and DeepSeek (API key in config). Tokens are read on this
+// machine only, sent only to that provider, never printed.
+fn quota_window(label: &str, used_percent: f64, resets_at: Option<Value>) -> Value {
+    json!({
+        "label": label,
+        "used_percent": used_percent,
+        "window_minutes": 0,
+        "resets_at": resets_at.and_then(|v| parse_ts(&v)).map(format_local),
+    })
+}
+
+fn apply_claude_quota(provider: &mut Provider, refresh: bool) {
+    if !provider.rate_limits.is_empty() {
+        return;
+    }
+    let base = match std::env::var("CLAUDE_CONFIG_DIR") {
+        Ok(v) if !v.is_empty() => PathBuf::from(v),
+        _ => home_dir().join(".claude"),
+    };
+    let Ok(text) = std::fs::read_to_string(base.join(".credentials.json")) else {
+        return;
+    };
+    let Ok(creds) = serde_json::from_str::<Value>(&text) else {
+        return;
+    };
+    let Some(access) = creds
+        .get("claudeAiOauth")
+        .and_then(|o| o.get("accessToken"))
+        .and_then(|v| v.as_str())
+        .map(|s| s.to_string())
+    else {
+        return;
+    };
+    let Ok(usage) = api_cache("claude-quota", refresh, || {
+        curl_json(
+            "https://api.anthropic.com/api/oauth/usage",
+            &[
+                format!("Authorization: Bearer {access}"),
+                "anthropic-beta: oauth-2025-04-20".to_string(),
+                "Accept: application/json".to_string(),
+            ],
+        )
+    }) else {
+        return;
+    };
+    for (key, label) in [("five_hour", "5 小時"), ("seven_day", "每週")] {
+        if let Some(window) = usage.get(key) {
+            if window.is_object() {
+                provider.rate_limits.push(quota_window(
+                    label,
+                    window
+                        .get("utilization")
+                        .and_then(|v| v.as_f64())
+                        .unwrap_or(0.0),
+                    window.get("resets_at").cloned(),
+                ));
+            }
+        }
+    }
+    if !provider.rate_limits.is_empty() && provider.status != "ok" {
+        provider.status = "ok".into();
+        provider.note = "Claude 訂閱額度（Claude Code 登入）".into();
+    }
+}
+
+fn curl_json_post(url: &str, headers: &[String], body: &str) -> Result<Value, String> {
+    let mut all = headers.to_vec();
+    all.push("Content-Type: application/json".to_string());
+    // Reuse curl_json config plumbing via a data field in headers is not
+    // possible; do a dedicated call with body on stdin config + data.
+    let mut config = format!(
+        "url = \"{}\"\nsilent\nmax-time = 8\ndata = \"{}\"\n",
+        url.replace('"', ""),
+        body.replace('\\', "\\\\").replace('"', "\\\"")
+    );
+    for header in &all {
+        config.push_str(&format!(
+            "header = \"{}\"\n",
+            header.replace('\\', "\\\\").replace('"', "\\\"")
+        ));
+    }
+    config.push_str("write-out = \"\\n%{http_code}\"\n");
+    let mut child = Command::new("curl")
+        .args(["-K", "-"])
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null())
+        .spawn()
+        .map_err(|_| "curl unavailable".to_string())?;
+    if let Some(mut stdin) = child.stdin.take() {
+        let _ = stdin.write_all(config.as_bytes());
+    }
+    let mut stdout = String::new();
+    if let Some(mut out) = child.stdout.take() {
+        let _ = out.read_to_string(&mut stdout);
+    }
+    let _ = child.wait();
+    let (resp, code) = match stdout.rfind('\n') {
+        Some(idx) => (&stdout[..idx], stdout[idx + 1..].trim()),
+        None => (stdout.as_str(), ""),
+    };
+    if code != "200" {
+        return Err(format!("HTTP {code}"));
+    }
+    serde_json::from_str(resp).map_err(|_| "invalid JSON".to_string())
+}
+
+fn apply_gemini_quota(provider: &mut Provider, refresh: bool) {
+    if !provider.rate_limits.is_empty() {
+        return;
+    }
+    let path = home_dir().join(".gemini").join("oauth_creds.json");
+    let Ok(text) = std::fs::read_to_string(path) else {
+        return;
+    };
+    let Ok(creds) = serde_json::from_str::<Value>(&text) else {
+        return;
+    };
+    let Some(access) = creds
+        .get("access_token")
+        .and_then(|v| v.as_str())
+        .map(|s| s.to_string())
+    else {
+        return;
+    };
+    let headers = vec![
+        format!("Authorization: Bearer {access}"),
+        "Accept: application/json".to_string(),
+    ];
+    let Ok(quota) = api_cache("gemini-quota", refresh, || {
+        let load = curl_json_post(
+            "https://cloudcode-pa.googleapis.com/v1internal:loadCodeAssist",
+            &headers,
+            "{\"metadata\":{\"ideType\":\"IDE_UNSPECIFIED\",\"platform\":\"PLATFORM_UNSPECIFIED\",\"pluginType\":\"GEMINI\"}}",
+        )?;
+        let project = load
+            .get("cloudaicompanionProject")
+            .and_then(|v| v.as_str())
+            .unwrap_or("")
+            .to_string();
+        curl_json_post(
+            "https://cloudcode-pa.googleapis.com/v1internal:retrieveUserQuota",
+            &headers,
+            &format!("{{\"project\":\"{project}\"}}"),
+        )
+    }) else {
+        return;
+    };
+    if let Some(buckets) = quota.get("buckets").and_then(|v| v.as_array()) {
+        for bucket in buckets.iter().take(4) {
+            let remaining = bucket
+                .get("remainingFraction")
+                .and_then(|v| v.as_f64())
+                .unwrap_or(1.0);
+            let model = str_field(bucket, "modelId");
+            provider.rate_limits.push(quota_window(
+                if model.is_empty() { "Gemini" } else { &model },
+                (1.0 - remaining) * 100.0,
+                bucket.get("resetTime").cloned(),
+            ));
+        }
+    }
+    if !provider.rate_limits.is_empty() && provider.status != "ok" {
+        provider.status = "ok".into();
+        provider.note = "Gemini Code Assist 額度（Gemini CLI 登入）".into();
+    }
+}
+
+fn key_provider_quota(
+    config: &Map<String, Value>,
+    refresh: bool,
+    id: &str,
+    name: &str,
+    config_key: &str,
+    env_key: &str,
+    url: &str,
+) -> Option<Provider> {
+    let key = std::env::var(env_key)
+        .ok()
+        .filter(|v| !v.is_empty())
+        .or_else(|| {
+            config
+                .get(config_key)
+                .and_then(|v| v.as_str())
+                .filter(|v| !v.is_empty())
+                .map(|s| s.to_string())
+        })?;
+    let mut provider = Provider::new(id, name, "API 額度／餘額");
+    let result = api_cache(id, refresh, || {
+        curl_json(
+            url,
+            &[
+                format!("Authorization: Bearer {key}"),
+                "Accept: application/json".to_string(),
+            ],
+        )
+    });
+    match result {
+        Ok(data) => {
+            provider.status = "ok".into();
+            if id == "openrouter" {
+                let inner = data.get("data").cloned().unwrap_or(Value::Null);
+                let usage = inner.get("usage").and_then(|v| v.as_f64()).unwrap_or(0.0);
+                let limit = inner.get("limit").and_then(|v| v.as_f64());
+                provider.note = match limit {
+                    Some(limit) if limit > 0.0 => {
+                        provider.rate_limits.push(quota_window(
+                            "額度",
+                            usage / limit * 100.0,
+                            None,
+                        ));
+                        format!("已用 ${usage:.2} / ${limit:.2}")
+                    }
+                    _ => format!("已用 ${usage:.2}（無上限）"),
+                };
+            } else if id == "deepseek" {
+                if let Some(infos) = data.get("balance_infos").and_then(|v| v.as_array()) {
+                    let parts: Vec<String> = infos
+                        .iter()
+                        .map(|info| {
+                            format!(
+                                "{} {}",
+                                str_field(info, "currency"),
+                                str_field(info, "total_balance")
+                            )
+                        })
+                        .collect();
+                    provider.note = format!("餘額 {}", parts.join(" · "));
+                }
+            }
+        }
+        Err(error) => {
+            provider.status = "error".into();
+            provider.note = format!("額度查詢失敗（{error}）");
+        }
+    }
+    Some(provider)
 }

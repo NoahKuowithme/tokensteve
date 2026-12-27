@@ -195,6 +195,13 @@ PlasmoidItem {
         return null;
     }
 
+    function quotaProviders() {
+        if (!root.report) return [];
+        return root.report.providers.filter(function (p) {
+            return p.rate_limits && p.rate_limits.length > 0;
+        });
+    }
+
     function activeProviders() {
         if (!root.report) return [];
         return root.report.providers.filter(function (p) {
@@ -722,21 +729,19 @@ PlasmoidItem {
                     }
                 }
 
-                // Codex rate-limit card
-                SteveCard {
-                    visible: root.codexProvider !== null
-                        && root.codexProvider.rate_limits.length > 0
+                // Provider quota cards (GPT / Claude / Gemini / ...)
+                Repeater {
+                    model: root.quotaProviders()
+                    delegate: SteveCard {
                     PlasmaExtras.Heading {
                         level: 3
                         text: {
-                            var codex = root.codexProvider;
-                            return i18n("Codex 額度") + (codex && codex.plan
-                                ? " (" + codex.plan + ")" : "");
+                            return modelData.name + i18n(" 額度")
+                                + (modelData.plan ? " (" + modelData.plan + ")" : "");
                         }
                     }
                     Repeater {
-                        model: root.codexProvider
-                            ? root.codexProvider.rate_limits : []
+                        model: modelData.rate_limits
                         delegate: ColumnLayout {
                             Layout.fillWidth: true
                             spacing: 4
@@ -791,6 +796,7 @@ PlasmoidItem {
                                 }
                             }
                         }
+                    }
                     }
                 }
 
