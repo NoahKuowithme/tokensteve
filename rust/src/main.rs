@@ -16,7 +16,7 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::time::{SystemTime, UNIX_EPOCH};
 
-const VERSION: &str = "0.9.0";
+const VERSION: &str = "0.10.0";
 const CACHE_VERSION: u64 = 1;
 const PERIODS: [&str; 3] = ["today", "7d", "30d"];
 const PERIOD_LIMITS: [i64; 3] = [0, 6, 29];
@@ -702,7 +702,7 @@ fn parse_codex_file(path: &Path) -> Value {
     json!({"events": events, "rate_limits": rate_limits, "plan": plan})
 }
 
-fn collect_codex(cache: &mut FileCache, keep: &mut HashSet<String>) -> Provider {
+fn collect_codex(cache: &mut FileCache, keep: &mut HashSet<String>, refresh: bool, use_api: bool) -> Provider {
     let mut provider = Provider::new("codex", "Codex", "本機 Codex CLI 紀錄");
     let codex_home = std::env::var("CODEX_HOME")
         .map(PathBuf::from)
@@ -765,6 +765,9 @@ fn collect_codex(cache: &mut FileCache, keep: &mut HashSet<String>) -> Provider 
                 provider.plan = str_field(limits, "plan_type");
             }
         }
+    }
+    if use_api {
+        apply_gpt_quota(&mut provider, refresh);
     }
     if provider.status != "ok" {
         provider.note = "近 30 天沒有 Codex CLI session 紀錄".into();
@@ -1510,7 +1513,7 @@ fn collect(refresh: bool, use_api: bool, use_cache: bool) -> Value {
     let mut cache = FileCache::new(use_cache);
     let mut keep: HashSet<String> = HashSet::new();
     let mut providers = vec![
-        collect_codex(&mut cache, &mut keep),
+        collect_codex(&mut cache, &mut keep, refresh, use_api),
         collect_gemini(&mut cache, &mut keep, &config),
         collect_claude(&mut cache, &mut keep),
         collect_opencode(&mut cache, &mut keep),
@@ -1990,4 +1993,86 @@ fn setup() -> i32 {
         }
     }
     0
+}
+
+
+// -------------------------------------------------------- GPT quota -------
+// ChatGPT subscription 5h/weekly windows via the Codex OAuth token stored
+// locally in ~/.codex/auth.json. The token is read on this machine only,
+// sent only to chatgpt.com, and never printed or stored elsewhere.
+fn fetch_gpt_quota(refresh: bool) -> Option<Value> {
+    let codex_home = match std::env::var("CODEX_HOME") {
+        Ok(v) if !v.is_empty() => PathBuf::from(v),
+        _ => home_dir().join(".codex"),
+    };
+    let text = std::fs::read_to_string(codex_home.join("auth.json")).ok()?;
+    let auth: Value = serde_json::from_str(&text).ok()?;
+    let tokens = auth.get("tokens")?;
+    let access = tokens.get("access_token")?.as_str()?.to_string();
+    if access.is_empty() {
+        return None;
+    }
+    let account_id = tokens
+        .get("account_id")
+        .and_then(|v| v.as_str())
+        .unwrap_or("")
+        .to_string();
+    api_cache("gpt-quota", refresh, || {
+        let mut headers = vec![
+            format!("Authorization: Bearer {access}"),
+            "User-Agent: codex_cli_rs".to_string(),
+            "Accept: application/json".to_string(),
+        ];
+        if !account_id.is_empty() {
+            headers.push(format!("ChatGPT-Account-Id: {account_id}"));
+        }
+        curl_json("https://chatgpt.com/backend-api/wham/usage", &headers)
+    })
+    .ok()
+}
+
+fn apply_gpt_quota(provider: &mut Provider, refresh: bool) {
+    if !provider.rate_limits.is_empty() {
+        return;
+    }
+    let Some(usage) = fetch_gpt_quota(refresh) else {
+        return;
+    };
+    if provider.plan.is_empty() {
+        provider.plan = str_field(&usage, "plan_type");
+    }
+    let Some(rate_limit) = usage.get("rate_limit") else {
+        return;
+    };
+    for (key, fallback) in [
+        ("primary_window", "5 小時"),
+        ("secondary_window", "每週"),
+    ] {
+        let Some(window) = rate_limit.get(key) else {
+            continue;
+        };
+        if !window.is_object() {
+            continue;
+        }
+        let seconds = num(window.get("limit_window_seconds"));
+        let label = if seconds > 0 && seconds <= 6 * 3600 {
+            format!("{} 小時", (seconds as f64 / 3600.0).round() as u64)
+        } else if seconds > 0 {
+            format!("{} 天", (seconds as f64 / 86_400.0).round() as u64)
+        } else {
+            fallback.to_string()
+        };
+        provider.rate_limits.push(json!({
+            "label": label,
+            "used_percent": window.get("used_percent")
+                .and_then(|v| v.as_f64()).unwrap_or(0.0),
+            "window_minutes": seconds / 60,
+            "resets_at": window.get("reset_at")
+                .and_then(parse_ts).map(format_local),
+        }));
+    }
+    if !provider.rate_limits.is_empty() && provider.status != "ok" {
+        provider.status = "ok".into();
+        provider.note = "ChatGPT 訂閱額度（Codex 登入）".into();
+    }
 }

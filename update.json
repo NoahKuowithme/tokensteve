@@ -1,6 +1,6 @@
 {
-  "version": "0.9.0",
-  "deb_url": "https://api.github.com/repos/NoahKuowithme/tokensteve/contents/dist/tokensteve_0.9.0_amd64.deb.b64",
-  "sha256": "bcfa1e455c4456e4c9535f5f3784d81aa7c81bfbc78dae9227a133c7bdbd15c9",
-  "notes": "主題切換、排行分頁籤、供應商 pet 跳舞"
+  "version": "0.10.0",
+  "deb_url": "https://api.github.com/repos/NoahKuowithme/tokensteve/contents/dist/tokensteve_0.10.0_amd64.deb.b64",
+  "sha256": "8b96144cd2fd80720c7f4b7c6fb4a2c6b07c4e4a36780910c38a827777d8a743",
+  "notes": "GPT 5 小時/每週額度追蹤（Codex 登入）"
 }
