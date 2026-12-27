@@ -21,6 +21,10 @@
       <label>Panel theme: glass, navy, orange or light</label>
       <default>glass</default>
     </entry>
+    <entry name="petMode" type="String">
+      <label>Panel pet: auto, claw, steve or off</label>
+      <default>auto</default>
+    </entry>
     <entry name="animateSteve" type="Bool">
       <label>Animate Steve in the panel</label>
       <default>true</default>

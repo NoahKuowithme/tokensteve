@@ -35,6 +35,23 @@ PlasmoidItem {
     property bool recentChange: false
     property int steveFrame: 0
     property int rankTab: 0
+    readonly property string petMode: plasmoid.configuration.petMode || "auto"
+
+    function petGlyph() {
+        if (root.petMode === "off") return "";
+        if (root.petMode === "claw") return "\u{1F99E}";
+        if (root.petMode === "steve") return "\u{26CF}";
+        if (!root.report) return "\u{1F99E}";
+        var claude = root.providerById("claude-code");
+        if (claude && claude.periods.today.total > 0) return "\u{1F99E}";
+        var top = root.report.top_models.length > 0
+            ? root.report.top_models[0].label : "";
+        if (top.indexOf("hermes-nous") === 0) return "\u{1FABD}";
+        if (top.indexOf("deepseek") >= 0) return "\u{1F433}";
+        if (top.indexOf("openai") === 0) return "\u{1F916}";
+        if (top.indexOf("opencode") === 0) return "\u{26A1}";
+        return "\u{1F99E}";
+    }
 
     // Frame-cycled Steve (PNG frames, no GIF plugin dependency)
     Timer {
@@ -223,6 +240,30 @@ PlasmoidItem {
                         text: i18n("AI token 用量")
                         opacity: root.secondaryOpacity
                         font.pointSize: Kirigami.Theme.smallFont.pointSize
+                    }
+                }
+                Item {
+                    visible: root.petGlyph().length > 0
+                    Layout.preferredWidth: 44
+                    Layout.preferredHeight: 44
+                    PlasmaComponents.Label {
+                        id: petLabel
+                        anchors.centerIn: parent
+                        text: root.petGlyph()
+                        font.pointSize: 22
+                        SequentialAnimation on y {
+                            running: root.expanded && root.animateSteve
+                            loops: Animation.Infinite
+                            NumberAnimation { to: -6; duration: 280; easing.type: Easing.OutQuad }
+                            NumberAnimation { to: 0; duration: 280; easing.type: Easing.InQuad }
+                        }
+                        SequentialAnimation on rotation {
+                            running: root.expanded && root.animateSteve
+                            loops: Animation.Infinite
+                            NumberAnimation { to: -12; duration: 280 }
+                            NumberAnimation { to: 12; duration: 280 }
+                            NumberAnimation { to: 0; duration: 200 }
+                        }
                     }
                 }
                 PlasmaComponents.BusyIndicator {

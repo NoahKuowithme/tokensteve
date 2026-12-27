@@ -11,6 +11,7 @@ Kirigami.FormLayout {
     property alias cfg_animateSteve: animateSteveCheck.checked
     property string cfg_compactMode: "today"
     property string cfg_theme: "glass"
+    property string cfg_petMode: "auto"
 
     QQC2.SpinBox {
         id: refreshSpin
@@ -46,6 +47,21 @@ Kirigami.FormLayout {
         ]
         Component.onCompleted: currentIndex = indexOfValue(page.cfg_theme)
         onActivated: page.cfg_theme = currentValue
+    }
+
+    QQC2.ComboBox {
+        id: petCombo
+        Kirigami.FormData.label: i18n("面板 Pet:")
+        textRole: "text"
+        valueRole: "value"
+        model: [
+            { text: i18n("自動（依供應商）"), value: "auto" },
+            { text: i18n("Claw 龍蝦"), value: "claw" },
+            { text: i18n("Steve"), value: "steve" },
+            { text: i18n("關閉"), value: "off" }
+        ]
+        Component.onCompleted: currentIndex = indexOfValue(page.cfg_petMode)
+        onActivated: page.cfg_petMode = currentValue
     }
 
     QQC2.CheckBox {
