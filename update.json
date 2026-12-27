@@ -1,6 +1,6 @@
 {
-  "version": "0.20.0",
-  "deb_url": "https://api.github.com/repos/NoahKuowithme/tokensteve/contents/dist/tokensteve_0.20.0_amd64.deb.b64",
-  "sha256": "d50c6ddfcc7f9262cd469bae0deaf5b36a24c0db6bbb3830d1c4299c4b98903a",
-  "notes": "通知接手：膠囊 spring 彈開顯示通知"
+  "version": "0.20.1",
+  "deb_url": "https://api.github.com/repos/NoahKuowithme/tokensteve/contents/dist/tokensteve_0.20.1_amd64.deb.b64",
+  "sha256": "8c209195680ae9ac9f3f76d1b6c2fb54ff65f2970c42420d7f9a92e9f596f3d2",
+  "notes": "膠囊放大、封面裁切、通知接手"
 }

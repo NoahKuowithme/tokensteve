@@ -462,7 +462,7 @@ PlasmoidItem {
             border.width: 1
             border.color: Qt.rgba(1, 1, 1, 0.14)
             implicitWidth: pillRow.implicitWidth + 24
-            implicitHeight: Math.max(38, pillRow.implicitHeight + 12)
+            implicitHeight: Math.max(56, pillRow.implicitHeight + 16)
             Behavior on implicitWidth {
                 SpringAnimation { spring: 5.2; damping: 0.32; epsilon: 0.1 }
             }
@@ -473,15 +473,21 @@ PlasmoidItem {
             RowLayout {
                 id: pillRow
                 anchors.centerIn: parent
-                spacing: 8
-                Image {
-                    source: root.nowPlaying && root.nowPlaying.art
-                        ? root.nowPlaying.art
-                        : Qt.resolvedUrl("../images/steve-" + root.steveFrame + ".png")
-                    fillMode: Image.PreserveAspectCrop
-                    smooth: false
-                    Layout.preferredWidth: 32
-                    Layout.preferredHeight: 32
+                spacing: 10
+                Rectangle {
+                    Layout.preferredWidth: 44
+                    Layout.preferredHeight: 44
+                    radius: 12
+                    clip: true
+                    color: "transparent"
+                    Image {
+                        anchors.fill: parent
+                        source: root.nowPlaying && root.nowPlaying.art
+                            ? root.nowPlaying.art
+                            : Qt.resolvedUrl("../images/steve-" + root.steveFrame + ".png")
+                        fillMode: Image.PreserveAspectCrop
+                        smooth: false
+                    }
                 }
                 PlasmaComponents.Label {
                     visible: root.showLabel
