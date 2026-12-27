@@ -15,6 +15,7 @@ import org.kde.plasma.plasma5support as Plasma5Support
 
 PlasmoidItem {
     id: root
+    Plasmoid.backgroundHints: PlasmaCore.Types.NoBackground
 
     property var report: null
     property bool loading: false
@@ -39,6 +40,7 @@ PlasmoidItem {
     property var nowPlaying: null
     property var lyricLines: []
     property string lyricTrack: ""
+    property real localPosition: 0
 
     function fetchLyrics() {
         if (!root.nowPlaying) return;
@@ -75,7 +77,7 @@ PlasmoidItem {
 
     function currentLyricIndex() {
         if (!root.nowPlaying || root.lyricLines.length === 0) return -1;
-        var pos = root.nowPlaying.position;
+        var pos = root.localPosition;
         var idx = -1;
         for (var i = 0; i < root.lyricLines.length; i++) {
             if (root.lyricLines[i].time >= 0 && root.lyricLines[i].time <= pos)
@@ -341,6 +343,7 @@ PlasmoidItem {
                     position: parseFloat(parts[5]) || 0,
                     length: parseFloat(parts[6]) || 0
                 };
+                root.localPosition = root.nowPlaying.position;
                 root.fetchLyrics();
             }
         }
@@ -369,6 +372,14 @@ PlasmoidItem {
                 "notify-send -a TokenSteve -i /usr/share/plasma/plasmoids/org.tokensteve.widget/contents/images/steve.gif 'SWARM IT' '5 小時額度已重置，衝啊！'");
             root.speechText = i18n("SWARM IT！額度回滿了！");
         }
+    }
+
+    Timer {
+        interval: 250
+        running: root.nowPlaying !== null
+            && root.nowPlaying.status === "Playing"
+        repeat: true
+        onTriggered: root.localPosition += 0.25
     }
 
     Timer {
@@ -412,7 +423,7 @@ PlasmoidItem {
             border.width: 1
             border.color: Qt.rgba(1, 1, 1, 0.14)
             implicitWidth: pillRow.implicitWidth + 20
-            implicitHeight: Math.max(32, pillRow.implicitHeight + 8)
+            implicitHeight: Math.max(36, pillRow.implicitHeight + 12)
 
             RowLayout {
                 id: pillRow
@@ -424,8 +435,8 @@ PlasmoidItem {
                         : Qt.resolvedUrl("../images/steve-" + root.steveFrame + ".png")
                     fillMode: Image.PreserveAspectCrop
                     smooth: false
-                    Layout.preferredWidth: 24
-                    Layout.preferredHeight: 24
+                    Layout.preferredWidth: 32
+                    Layout.preferredHeight: 32
                 }
                 PlasmaComponents.Label {
                     visible: root.showLabel
@@ -560,8 +571,8 @@ PlasmoidItem {
                 PlasmaComponents.BusyIndicator {
                     running: root.loading
                     visible: root.loading
-                    Layout.preferredWidth: 24
-                    Layout.preferredHeight: 24
+                    Layout.preferredWidth: 32
+                    Layout.preferredHeight: 32
                 }
                 PlasmaComponents.ToolButton {
                     icon.name: "view-refresh"
@@ -1036,8 +1047,8 @@ PlasmoidItem {
                         Image {
                             source: root.nowPlaying ? root.nowPlaying.art : ""
                             fillMode: Image.PreserveAspectCrop
-                            Layout.preferredWidth: 72
-                            Layout.preferredHeight: 72
+                            Layout.preferredWidth: 128
+                            Layout.preferredHeight: 128
                         }
                         ColumnLayout {
                             Layout.fillWidth: true
