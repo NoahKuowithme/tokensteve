@@ -1,6 +1,6 @@
 {
-  "version": "0.22.4",
-  "deb_url": "https://api.github.com/repos/NoahKuowithme/tokensteve/contents/dist/tokensteve_0.22.4_amd64.deb.b64",
-  "sha256": "4a53a68b8f19b5efcdacca324bc7b30203e895d735b40e205689c51107faac45",
-  "notes": "音樂/歌詞左右寬度修正"
+  "version": "0.22.5",
+  "deb_url": "https://api.github.com/repos/NoahKuowithme/tokensteve/contents/dist/tokensteve_0.22.5_amd64.deb.b64",
+  "sha256": "b0174c3a90882bf1f4e367a3d262c2899684b2c9bbdf05c3cc1e99f1d512a282",
+  "notes": "進度位置修正、封面不切邊"
 }

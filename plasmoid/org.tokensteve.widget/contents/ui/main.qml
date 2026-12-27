@@ -351,7 +351,7 @@ PlasmoidItem {
                 root.nowPlaying = {
                     player: parts[0], status: parts[1], title: parts[2],
                     artist: parts[3], art: parts[4],
-                    position: parseFloat(parts[5]) || 0,
+                    position: parseFloat(parts[6]) || 0,
                     length: parseFloat(parts[6]) || 0
                 };
                 root.localPosition = root.nowPlaying.position;
@@ -366,7 +366,7 @@ PlasmoidItem {
         repeat: true
         triggeredOnStart: true
         onTriggered: musicExecutable.connectSource(
-            "playerctl metadata --format '{{playerName}}\t{{status}}\t{{title}}\t{{artist}}\t{{mpris:artUrl}}\t{{position}}\t{{mpris:length}}' 2>/dev/null | head -1 | awk -F'\t' 'BEGIN{OFS=\"\t\"} {print $1,$2,$3,$4,$5,$6/1000000,$7/1000000}'")
+            "P=$(playerctl metadata --format '{{playerName}}\t{{status}}\t{{title}}\t{{artist}}\t{{mpris:artUrl}}\t{{mpris:length}}' 2>/dev/null | head -1); [ -n \"$P\" ] && printf '%s\t%s\n' \"$P\" \"$(playerctl position 2>/dev/null)\"")
     }
 
     Timer {
@@ -479,7 +479,7 @@ PlasmoidItem {
             border.width: 1
             border.color: Qt.rgba(1, 1, 1, 0.14)
             implicitWidth: pillRow.implicitWidth + 72
-            implicitHeight: Math.max(46, pillRow.implicitHeight + 8)
+            implicitHeight: Math.max(42, pillRow.implicitHeight + 6)
             Behavior on implicitWidth {
                 SpringAnimation { spring: 5.2; damping: 0.32; epsilon: 0.1 }
             }
@@ -492,9 +492,9 @@ PlasmoidItem {
                 anchors.centerIn: parent
                 spacing: 10
                 Rectangle {
-                    Layout.preferredWidth: 36
-                    Layout.preferredHeight: 36
-                    radius: 10
+                    Layout.preferredWidth: 32
+                    Layout.preferredHeight: 32
+                    radius: 9
                     clip: true
                     color: "transparent"
                     Image {
@@ -1108,8 +1108,8 @@ PlasmoidItem {
                         Layout.fillWidth: true
                         spacing: 16
                         Rectangle {
-                            Layout.preferredWidth: 88
-                            Layout.preferredHeight: 88
+                            Layout.preferredWidth: 76
+                            Layout.preferredHeight: 76
                             radius: 16
                             clip: true
                             color: "#2c2c2e"
@@ -1125,7 +1125,7 @@ PlasmoidItem {
                             PlasmaComponents.Label {
                                 text: root.nowPlaying ? root.nowPlaying.title : ""
                                 font.bold: true
-                                font.pointSize: Kirigami.Theme.defaultFont.pointSize * 1.4
+                                font.pointSize: Kirigami.Theme.defaultFont.pointSize * 1.15
                                 elide: Text.ElideRight
                                 Layout.fillWidth: true
                             }
