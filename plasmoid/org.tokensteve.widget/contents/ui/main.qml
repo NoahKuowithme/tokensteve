@@ -352,7 +352,7 @@ PlasmoidItem {
                     player: parts[0], status: parts[1], title: parts[2],
                     artist: parts[3], art: parts[4],
                     position: parseFloat(parts[6]) || 0,
-                    length: parseFloat(parts[6]) || 0
+                    length: (parseFloat(parts[5]) || 0) / 1000000
                 };
                 root.localPosition = root.nowPlaying.position;
                 root.fetchLyrics();

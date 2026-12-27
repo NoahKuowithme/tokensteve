@@ -1,6 +1,6 @@
 {
-  "version": "0.22.5",
-  "deb_url": "https://api.github.com/repos/NoahKuowithme/tokensteve/contents/dist/tokensteve_0.22.5_amd64.deb.b64",
-  "sha256": "b0174c3a90882bf1f4e367a3d262c2899684b2c9bbdf05c3cc1e99f1d512a282",
-  "notes": "進度位置修正、封面不切邊"
+  "version": "0.22.6",
+  "deb_url": "https://api.github.com/repos/NoahKuowithme/tokensteve/contents/dist/tokensteve_0.22.6_amd64.deb.b64",
+  "sha256": "178a19bb0ae6decf1776b91f99fbc95d0bb65fce09a952af249a6620d4fdb955",
+  "notes": "進度位置與長度修正"
 }
