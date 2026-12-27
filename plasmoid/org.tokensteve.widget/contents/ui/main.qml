@@ -38,6 +38,7 @@ PlasmoidItem {
     property int rankTab: 0
     property int panelMode: 0
     property var nowPlaying: null
+    property int musicMiss: 0
     property var lyricLines: []
     property string lyricTrack: ""
     property real localPosition: 0
@@ -334,9 +335,11 @@ PlasmoidItem {
             musicExecutable.disconnectSource(sourceName);
             var stdout = (data["stdout"] || "").trim();
             if (stdout.length === 0) {
-                root.nowPlaying = null;
+                root.musicMiss = (root.musicMiss || 0) + 1;
+                if (root.musicMiss >= 3) root.nowPlaying = null;
                 return;
             }
+            root.musicMiss = 0;
             var parts = stdout.split("\t");
             if (parts.length >= 7) {
                 root.nowPlaying = {
@@ -655,6 +658,7 @@ PlasmoidItem {
 
             ColumnLayout {
                 id: column
+                y: 0
                 visible: root.panelMode === 0
                 width: flick.width - 32
                 x: 16
@@ -1087,6 +1091,7 @@ PlasmoidItem {
 
             ColumnLayout {
                 id: musicColumn
+                y: 0
                 visible: root.panelMode === 1
                 width: flick.width - 32
                 x: 16
