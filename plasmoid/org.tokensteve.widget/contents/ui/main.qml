@@ -470,7 +470,7 @@ PlasmoidItem {
             border.width: 1
             border.color: Qt.rgba(1, 1, 1, 0.14)
             implicitWidth: pillRow.implicitWidth + 24
-            implicitHeight: Math.max(46, pillRow.implicitHeight + 10)
+            implicitHeight: Math.max(42, pillRow.implicitHeight + 8)
             Behavior on implicitWidth {
                 SpringAnimation { spring: 5.2; damping: 0.32; epsilon: 0.1 }
             }
@@ -483,9 +483,9 @@ PlasmoidItem {
                 anchors.centerIn: parent
                 spacing: 10
                 Rectangle {
-                    Layout.preferredWidth: 36
-                    Layout.preferredHeight: 36
-                    radius: 10
+                    Layout.preferredWidth: 30
+                    Layout.preferredHeight: 30
+                    radius: 9
                     clip: true
                     color: "transparent"
                     Image {
@@ -550,7 +550,7 @@ PlasmoidItem {
 
     fullRepresentation: PlasmaExtras.Representation {
         Layout.preferredWidth: Kirigami.Units.gridUnit * 30
-        Layout.preferredHeight: Kirigami.Units.gridUnit * 40
+        Layout.preferredHeight: Kirigami.Units.gridUnit * 46
         Layout.minimumWidth: Kirigami.Units.gridUnit * 20
         Layout.minimumHeight: Kirigami.Units.gridUnit * 20
 

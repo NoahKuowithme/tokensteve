@@ -1,6 +1,6 @@
 {
-  "version": "0.21.0",
-  "deb_url": "https://api.github.com/repos/NoahKuowithme/tokensteve/contents/dist/tokensteve_0.21.0_amd64.deb.b64",
-  "sha256": "6f45a16664b9169347c031844fa5e1d99b59a8b0d84c57e0c3f38792d782fbda",
-  "notes": "Alcove 式 Duo Live Activity、通知自動啟用"
+  "version": "0.21.1",
+  "deb_url": "https://api.github.com/repos/NoahKuowithme/tokensteve/contents/dist/tokensteve_0.21.1_amd64.deb.b64",
+  "sha256": "6ddda7c4696613c2fefa46b31878d6427c097d25de6a1efa7af54dea98f9300c",
+  "notes": "膠囊尺寸、面板加高"
 }
