@@ -1,6 +1,6 @@
 {
-  "version": "0.12.0",
-  "deb_url": "https://api.github.com/repos/NoahKuowithme/tokensteve/contents/dist/tokensteve_0.12.0_amd64.deb.b64",
-  "sha256": "e3e05df5e7a0d60f2b30579af414665a6464c7ab985fb8b812d80df87f91f98a",
-  "notes": "Steve 互動說話、SWARM IT 重置通知（可關閉）"
+  "version": "0.12.1",
+  "deb_url": "https://api.github.com/repos/NoahKuowithme/tokensteve/contents/dist/tokensteve_0.12.1_amd64.deb.b64",
+  "sha256": "6c007f0fdafd7899e1fc5bb0d2587dc819de82031242fdff98679de5e21ebf16",
+  "notes": "Steve 說話同步桌面通知"
 }

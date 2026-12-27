@@ -72,8 +72,10 @@ PlasmoidItem {
         var lines = root.steveLines();
         root.speechText = lines[root.speechIndex % lines.length];
         root.speechIndex += 1;
+        var safe = root.speechText.replace(/'/g, "");
+        talkExecutable.connectSource(
+            "notify-send -a TokenSteve -i /usr/share/plasma/plasmoids/org.tokensteve.widget/contents/images/steve.gif 'Steve' '" + safe + "'");
         if (root.voiceSteve) {
-            var safe = root.speechText.replace(/'/g, "");
             talkExecutable.connectSource(
                 "spd-say -l zh-TW '" + safe + "' 2>/dev/null || espeak-ng -v cmn '" + safe + "' 2>/dev/null || true");
         }
