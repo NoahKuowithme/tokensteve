@@ -382,7 +382,7 @@ PlasmoidItem {
                                     }
                                     ctx.beginPath();
                                     ctx.arc(cx, cy, r * 0.58, 0, Math.PI * 2);
-                                    ctx.fillStyle = "#182238";
+                                    ctx.fillStyle = "rgba(24,34,56,0.85)";
                                     ctx.fill();
                                 }
                                 Connections {
@@ -475,6 +475,23 @@ PlasmoidItem {
                                             ? Kirigami.Theme.neutralTextColor
                                             : Kirigami.Theme.textColor
                                 }
+                            }
+                            PlasmaComponents.Label {
+                                visible: modelData.resets_at !== null
+                                    && modelData.resets_at !== undefined
+                                text: {
+                                    if (!modelData.resets_at) return "";
+                                    var reset = new Date(modelData.resets_at);
+                                    var mins = Math.max(0, Math.round(
+                                        (reset - new Date()) / 60000));
+                                    var when = modelData.resets_at
+                                        .replace("T", " ").slice(5, 16);
+                                    return i18n("%1 重置（約 %2 小時 %3 分後）",
+                                                when, Math.floor(mins / 60),
+                                                mins % 60);
+                                }
+                                opacity: root.secondaryOpacity
+                                font.pointSize: Kirigami.Theme.smallFont.pointSize
                             }
                             Rectangle {
                                 Layout.fillWidth: true

@@ -1,6 +1,6 @@
 {
-  "version": "0.6.0",
-  "deb_url": "https://api.github.com/repos/NoahKuowithme/tokensteve/contents/dist/tokensteve_0.6.0_amd64.deb.b64",
-  "sha256": "1d37a28e29bc41a8499b007efd79d16abd778453eac756507d85f44819109930",
-  "notes": "深藍儀表板風：模型佔比圓環圖、漸層排行條"
+  "version": "0.7.0",
+  "deb_url": "https://api.github.com/repos/NoahKuowithme/tokensteve/contents/dist/tokensteve_0.7.0_amd64.deb.b64",
+  "sha256": "83fdeb9ae545bd6a4b2a2281b0b0eb9ff9c2d0ad411ac19bcc5153959ca1370c",
+  "notes": "Liquid Glass 卡片、額度重置倒數"
 }
