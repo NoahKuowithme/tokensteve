@@ -366,7 +366,7 @@ PlasmoidItem {
         repeat: true
         triggeredOnStart: true
         onTriggered: musicExecutable.connectSource(
-            "P=$(playerctl -p spotify metadata --format '{{playerName}}\t{{status}}\t{{title}}\t{{artist}}\t{{mpris:artUrl}}\t{{mpris:length}}' 2>/dev/null | head -1); [ -n \"$P\" ] && printf '%s\t%s\n' \"$P\" \"$(playerctl -p spotify position 2>/dev/null || playerctl position 2>/dev/null)\"")
+            "P=$(playerctl -p spotify metadata --format '{{playerName}}\t{{status}}\t{{title}}\t{{artist}}\t{{mpris:artUrl}}\t{{mpris:length}}' 2>/dev/null | head -1); [ -z \"$P\" ] && P=$(playerctl metadata --format '{{playerName}}\t{{status}}\t{{title}}\t{{artist}}\t{{mpris:artUrl}}\t{{mpris:length}}' 2>/dev/null | head -1); [ -n \"$P\" ] && printf '%s\t%s\n' \"$P\" \"$(playerctl -p spotify position 2>/dev/null || playerctl position 2>/dev/null)\"")
     }
 
     Timer {
