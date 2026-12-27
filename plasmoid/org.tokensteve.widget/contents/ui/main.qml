@@ -92,6 +92,22 @@ PlasmoidItem {
     property int speechIndex: 0
     property string speechText: ""
     property real lastQuotaPercent: -1
+    property int swarmRemaining: 0
+    readonly property string swarmLevel: plasmoid.configuration.swarmLevel || "normal"
+
+    function swarmCount() {
+        if (!root.notifyRefill || root.swarmLevel === "off") return 0;
+        if (root.swarmLevel === "swarm") return 5;
+        if (root.swarmLevel === "insane") return 20;
+        return 1;
+    }
+
+    function cycleSwarm() {
+        var order = ["off", "normal", "swarm", "insane"];
+        var next = order[(order.indexOf(root.swarmLevel) + 1) % order.length];
+        plasmoid.configuration.swarmLevel = next;
+        root.speechText = i18n("SWARM IT 檔位：%1", next);
+    }
     readonly property bool voiceSteve: plasmoid.configuration.voiceSteve !== false
     readonly property bool notifyRefill: plasmoid.configuration.notifyRefill !== false
 
@@ -139,9 +155,9 @@ PlasmoidItem {
         var codex = root.codexProvider;
         if (!codex || codex.rate_limits.length === 0) return;
         var used = codex.rate_limits[0].used_percent;
-        if (root.notifyRefill && root.lastQuotaPercent >= 50 && used <= 5) {
-            talkExecutable.connectSource(
-                "notify-send -a TokenSteve -i /usr/share/plasma/plasmoids/org.tokensteve.widget/contents/images/steve.gif 'SWARM IT' 'GPT 5 小時額度已重置！'");
+        if (root.lastQuotaPercent >= 50 && used <= 5) {
+            root.swarmRemaining = root.swarmCount();
+            if (root.swarmRemaining > 0) swarmTimer.restart();
         }
         root.lastQuotaPercent = used;
     }
@@ -320,6 +336,22 @@ PlasmoidItem {
     }
 
     Timer {
+        id: swarmTimer
+        interval: 1200
+        repeat: true
+        onTriggered: {
+            if (root.swarmRemaining <= 0) {
+                swarmTimer.stop();
+                return;
+            }
+            root.swarmRemaining -= 1;
+            talkExecutable.connectSource(
+                "notify-send -a TokenSteve -i /usr/share/plasma/plasmoids/org.tokensteve.widget/contents/images/steve.gif 'SWARM IT' '5 小時額度已重置，衝啊！'");
+            root.speechText = i18n("SWARM IT！額度回滿了！");
+        }
+    }
+
+    Timer {
         interval: 6 * 60 * 60000
         running: true
         repeat: true
@@ -484,6 +516,13 @@ PlasmoidItem {
                             NumberAnimation { to: 0; duration: 200 }
                         }
                     }
+                }
+                PlasmaComponents.Button {
+                    text: "\u{1F525} " + root.swarmLevel
+                    Layout.minimumHeight: 40
+                    onClicked: root.cycleSwarm()
+                    PlasmaComponents.ToolTip.text: i18n("SWARM IT 檔位，點切換")
+                    PlasmaComponents.ToolTip.visible: hovered
                 }
                 RowLayout {
                     spacing: 4

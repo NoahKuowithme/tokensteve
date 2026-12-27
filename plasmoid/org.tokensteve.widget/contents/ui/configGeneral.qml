@@ -14,6 +14,7 @@ Kirigami.FormLayout {
     property string cfg_compactMode: "today"
     property string cfg_theme: "glass"
     property string cfg_petMode: "auto"
+    property string cfg_swarmLevel: "normal"
 
     QQC2.SpinBox {
         id: refreshSpin
@@ -64,6 +65,21 @@ Kirigami.FormLayout {
         ]
         Component.onCompleted: currentIndex = indexOfValue(page.cfg_petMode)
         onActivated: page.cfg_petMode = currentValue
+    }
+
+    QQC2.ComboBox {
+        id: swarmCombo
+        Kirigami.FormData.label: i18n("SWARM IT 檔位:")
+        textRole: "text"
+        valueRole: "value"
+        model: [
+            { text: i18n("關閉"), value: "off" },
+            { text: i18n("正常（1 則）"), value: "normal" },
+            { text: i18n("SWARM（5 則）"), value: "swarm" },
+            { text: i18n("瘋狂（20 則）"), value: "insane" }
+        ]
+        Component.onCompleted: currentIndex = indexOfValue(page.cfg_swarmLevel)
+        onActivated: page.cfg_swarmLevel = currentValue
     }
 
     QQC2.CheckBox {

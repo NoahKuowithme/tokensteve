@@ -1,6 +1,6 @@
 {
-  "version": "0.14.0",
-  "deb_url": "https://api.github.com/repos/NoahKuowithme/tokensteve/contents/dist/tokensteve_0.14.0_amd64.deb.b64",
-  "sha256": "6fe71bd622122eea662cce060cd7131eab98d46bf47861811bf2279af94cf2da",
-  "notes": "全供應商額度追蹤：GPT/Claude/Gemini/OpenRouter/DeepSeek"
+  "version": "0.15.0",
+  "deb_url": "https://api.github.com/repos/NoahKuowithme/tokensteve/contents/dist/tokensteve_0.15.0_amd64.deb.b64",
+  "sha256": "5ae6e0b948fa6716066815dfb903df5534eeb3b11de0531d764c6990396fe908",
+  "notes": "SWARM IT 檔位（面板可切換/關閉）"
 }

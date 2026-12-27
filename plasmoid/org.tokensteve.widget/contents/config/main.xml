@@ -33,6 +33,10 @@
       <label>Notify SWARM IT when quota refills</label>
       <default>true</default>
     </entry>
+    <entry name="swarmLevel" type="String">
+      <label>SWARM IT level: off, normal, swarm or insane</label>
+      <default>normal</default>
+    </entry>
     <entry name="animateSteve" type="Bool">
       <label>Animate Steve in the panel</label>
       <default>true</default>
