@@ -479,7 +479,7 @@ PlasmoidItem {
             border.width: 1
             border.color: Qt.rgba(1, 1, 1, 0.14)
             implicitWidth: pillRow.implicitWidth + 72
-            implicitHeight: Math.max(58, pillRow.implicitHeight + 14)
+            implicitHeight: Math.max(46, pillRow.implicitHeight + 8)
             Behavior on implicitWidth {
                 SpringAnimation { spring: 5.2; damping: 0.32; epsilon: 0.1 }
             }
@@ -492,9 +492,9 @@ PlasmoidItem {
                 anchors.centerIn: parent
                 spacing: 10
                 Rectangle {
-                    Layout.preferredWidth: 46
-                    Layout.preferredHeight: 46
-                    radius: 13
+                    Layout.preferredWidth: 36
+                    Layout.preferredHeight: 36
+                    radius: 10
                     clip: true
                     color: "transparent"
                     Image {
@@ -1095,6 +1095,8 @@ PlasmoidItem {
                 spacing: 16
 
                 SteveCard {
+                    Layout.preferredWidth: (flick.width - 48) * 0.56
+                    Layout.alignment: Qt.AlignTop
                     PlasmaComponents.Label {
                         visible: !root.nowPlaying
                         text: i18n("沒有偵測到播放中的音樂（Spotify 或其他 MPRIS 播放器）")
