@@ -9,7 +9,9 @@ Rectangle {
     default property alias content: inner.data
     property alias spacing: inner.spacing
 
-    readonly property string themeName: Plasmoid.configuration.theme || "black"
+    readonly property string themeName:
+        (Plasmoid.configuration.theme || "black") === "light"
+            ? "black" : (Plasmoid.configuration.theme || "black")
     readonly property var palette: ({
         "black":  { top: "#2c2c2e", mid: "#1c1c1e", bottom: "#161618",
                     border: Qt.rgba(1, 1, 1, 0.08),
