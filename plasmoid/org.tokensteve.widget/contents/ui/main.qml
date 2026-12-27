@@ -150,19 +150,12 @@ PlasmoidItem {
             id: compactRow
             anchors.fill: parent
             spacing: 4
-            AnimatedImage {
-                source: Qt.resolvedUrl("../images/steve.gif")
-                playing: root.animateSteve
-                speed: root.loading || root.recentChange ? 1.6 : 0.55
+            Image {
+                source: Qt.resolvedUrl("../images/steve-" + root.steveFrame + ".png")
                 fillMode: Image.PreserveAspectFit
+                smooth: false
                 Layout.preferredWidth: Kirigami.Units.iconSizes.medium
                 Layout.preferredHeight: Kirigami.Units.iconSizes.medium
-                SequentialAnimation on y {
-                    running: root.animateSteve
-                    loops: Animation.Infinite
-                    NumberAnimation { from: 0; to: -2; duration: 420; easing.type: Easing.InOutQuad }
-                    NumberAnimation { from: -2; to: 0; duration: 420; easing.type: Easing.InOutQuad }
-                }
             }
             PlasmaComponents.Label {
                 visible: root.showLabel
@@ -183,11 +176,10 @@ PlasmoidItem {
             RowLayout {
                 anchors.fill: parent
                 spacing: 8
-                AnimatedImage {
-                    source: Qt.resolvedUrl("../images/steve.gif")
-                    playing: root.animateSteve
-                    speed: root.loading || root.recentChange ? 1.6 : 0.55
+                Image {
+                    source: Qt.resolvedUrl("../images/steve-" + root.steveFrame + ".png")
                     fillMode: Image.PreserveAspectFit
+                    smooth: false
                     Layout.preferredWidth: 40
                     Layout.preferredHeight: 40
                 }

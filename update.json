@@ -1,6 +1,6 @@
 {
-  "version": "0.4.0",
-  "deb_url": "https://api.github.com/repos/NoahKuowithme/tokensteve/contents/dist/tokensteve_0.4.0_amd64.deb.b64",
-  "sha256": "447ea79256d72d112cad933ddcd69bd4a0656f9ded436761f5d366db6ffee4bf",
-  "notes": "Steve panel 動畫、即時刷新（panel 30 秒／展開 15 秒）"
+  "version": "0.4.1",
+  "deb_url": "https://api.github.com/repos/NoahKuowithme/tokensteve/contents/dist/tokensteve_0.4.1_amd64.deb.b64",
+  "sha256": "529ea4184db66f7fdf7a52c01d535fcf1c0c16fd90e26a56b29bad91ebf819bd",
+  "notes": "Steve 動畫改 PNG 幀輪播（不依賴 GIF plugin）"
 }
