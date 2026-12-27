@@ -1,6 +1,6 @@
 {
-  "version": "0.20.4",
-  "deb_url": "https://api.github.com/repos/NoahKuowithme/tokensteve/contents/dist/tokensteve_0.20.4_amd64.deb.b64",
-  "sha256": "b91621ae4c47f0c79addf5baad41da47e149f5d2e6286f08b4776a0a1ea8573b",
-  "notes": "通知服務自動啟用"
+  "version": "0.21.0",
+  "deb_url": "https://api.github.com/repos/NoahKuowithme/tokensteve/contents/dist/tokensteve_0.21.0_amd64.deb.b64",
+  "sha256": "6f45a16664b9169347c031844fa5e1d99b59a8b0d84c57e0c3f38792d782fbda",
+  "notes": "Alcove 式 Duo Live Activity、通知自動啟用"
 }
