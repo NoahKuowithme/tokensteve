@@ -553,7 +553,12 @@ PlasmoidItem {
         Layout.minimumWidth: Kirigami.Units.gridUnit * 20
         Layout.minimumHeight: Kirigami.Units.gridUnit * 20
 
-        header: PlasmaExtras.PlasmoidHeading {
+        header: Item {
+            implicitHeight: 64
+            Rectangle {
+                anchors.fill: parent
+                color: "#000000"
+            }
             RowLayout {
                 anchors.fill: parent
                 spacing: 8
@@ -1248,7 +1253,7 @@ PlasmoidItem {
                                 : Kirigami.Theme.defaultFont.pointSize
                             opacity: index === cur ? 1 : 0.55
                             color: index === cur
-                                ? "#1ed760" : Kirigami.Theme.textColor
+                                ? "#ffffff" : Kirigami.Theme.textColor
                         }
                     }
                 }

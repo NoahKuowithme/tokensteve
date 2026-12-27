@@ -1,6 +1,6 @@
 {
-  "version": "0.23.0",
-  "deb_url": "https://api.github.com/repos/NoahKuowithme/tokensteve/contents/dist/tokensteve_0.23.0_amd64.deb.b64",
-  "sha256": "9da9b3032139ce3d91c9270323a661925765d0fea3fcef39ec981be07aaabb36",
-  "notes": "島形展開面板、膠囊寬度上限、優先 Spotify"
+  "version": "0.23.1",
+  "deb_url": "https://api.github.com/repos/NoahKuowithme/tokensteve/contents/dist/tokensteve_0.23.1_amd64.deb.b64",
+  "sha256": "1e169c16dbd83fa088241402859a7f8b18826acbb97a5b9864c8f9707fed3892",
+  "notes": "全黑島面板、歌詞白亮同步"
 }
