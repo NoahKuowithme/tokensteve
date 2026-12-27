@@ -470,7 +470,7 @@ PlasmoidItem {
             border.width: 1
             border.color: Qt.rgba(1, 1, 1, 0.14)
             implicitWidth: pillRow.implicitWidth + 24
-            implicitHeight: Math.max(42, pillRow.implicitHeight + 8)
+            implicitHeight: Math.max(50, pillRow.implicitHeight + 10)
             Behavior on implicitWidth {
                 SpringAnimation { spring: 5.2; damping: 0.32; epsilon: 0.1 }
             }
@@ -483,9 +483,9 @@ PlasmoidItem {
                 anchors.centerIn: parent
                 spacing: 10
                 Rectangle {
-                    Layout.preferredWidth: 30
-                    Layout.preferredHeight: 30
-                    radius: 9
+                    Layout.preferredWidth: 38
+                    Layout.preferredHeight: 38
+                    radius: 11
                     clip: true
                     color: "transparent"
                     Image {
@@ -549,7 +549,7 @@ PlasmoidItem {
     }
 
     fullRepresentation: PlasmaExtras.Representation {
-        Layout.preferredWidth: Kirigami.Units.gridUnit * 30
+        Layout.preferredWidth: Kirigami.Units.gridUnit * 38
         Layout.preferredHeight: Kirigami.Units.gridUnit * 46
         Layout.minimumWidth: Kirigami.Units.gridUnit * 20
         Layout.minimumHeight: Kirigami.Units.gridUnit * 20
@@ -608,13 +608,6 @@ PlasmoidItem {
                             NumberAnimation { to: 0; duration: 200 }
                         }
                     }
-                }
-                PlasmaComponents.Button {
-                    text: "\u{1F525} " + root.swarmLevel
-                    Layout.minimumHeight: 40
-                    onClicked: root.cycleSwarm()
-                    PlasmaComponents.ToolTip.text: i18n("SWARM IT 檔位，點切換")
-                    PlasmaComponents.ToolTip.visible: hovered
                 }
                 RowLayout {
                     spacing: 4
@@ -1094,13 +1087,13 @@ PlasmoidItem {
                 }
             }
 
-            ColumnLayout {
+            RowLayout {
                 id: musicColumn
                 y: 0
                 visible: root.panelMode === 1
                 width: flick.width - 32
                 x: 16
-                spacing: 20
+                spacing: 16
 
                 SteveCard {
                     PlasmaComponents.Label {
@@ -1228,6 +1221,8 @@ PlasmoidItem {
 
                 SteveCard {
                     visible: root.nowPlaying !== null
+                    Layout.preferredWidth: (flick.width - 48) * 0.42
+                    Layout.alignment: Qt.AlignTop
                     PlasmaExtras.Heading { level: 3; text: i18n("歌詞") }
                     PlasmaComponents.Label {
                         visible: root.lyricLines.length === 0

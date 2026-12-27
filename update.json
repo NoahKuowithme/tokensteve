@@ -1,6 +1,6 @@
 {
-  "version": "0.21.2",
-  "deb_url": "https://api.github.com/repos/NoahKuowithme/tokensteve/contents/dist/tokensteve_0.21.2_amd64.deb.b64",
-  "sha256": "0b7f4e46ced5bdfe1d749cfaaf6f00d0a9b12b4b79fbee308a3e7299936f7c69",
-  "notes": "音樂區移除額度卡"
+  "version": "0.22.0",
+  "deb_url": "https://api.github.com/repos/NoahKuowithme/tokensteve/contents/dist/tokensteve_0.22.0_amd64.deb.b64",
+  "sha256": "0104cabe6e73be286e051bd5ca1e51e51c23bb1d56a0af25823da0c1998cb6b1",
+  "notes": "歌詞右側、封面放大、移除 SWARM 按鈕"
 }
