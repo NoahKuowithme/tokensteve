@@ -1,6 +1,6 @@
 {
-  "version": "0.19.0",
-  "deb_url": "https://api.github.com/repos/NoahKuowithme/tokensteve/contents/dist/tokensteve_0.19.0_amd64.deb.b64",
-  "sha256": "05d1c858875516681f5384dd6a5aac0c7439948d772343f5776b88baf7c0cc48",
-  "notes": "Apple 黑統一設計、進度跳播、歌詞跟隨"
+  "version": "0.20.0",
+  "deb_url": "https://api.github.com/repos/NoahKuowithme/tokensteve/contents/dist/tokensteve_0.20.0_amd64.deb.b64",
+  "sha256": "d50c6ddfcc7f9262cd469bae0deaf5b36a24c0db6bbb3830d1c4299c4b98903a",
+  "notes": "通知接手：膠囊 spring 彈開顯示通知"
 }

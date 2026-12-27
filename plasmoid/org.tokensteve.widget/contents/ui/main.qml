@@ -95,6 +95,8 @@ PlasmoidItem {
     property string speechText: ""
     property real lastQuotaPercent: -1
     property int swarmRemaining: 0
+    property var toast: null
+    property int toastAt: 0
     readonly property string swarmLevel: plasmoid.configuration.swarmLevel || "normal"
 
     function swarmCount() {
@@ -374,6 +376,37 @@ PlasmoidItem {
         }
     }
 
+    Plasma5Support.DataSource {
+        id: toastExecutable
+        engine: "executable"
+        connectedSources: []
+        onNewData: function(sourceName, data) {
+            toastExecutable.disconnectSource(sourceName);
+            try {
+                var n = JSON.parse(data["stdout"] || "{}");
+                if (n.at && n.at !== root.toastAt) {
+                    root.toastAt = n.at;
+                    root.toast = n;
+                    toastTimer.restart();
+                }
+            } catch (e) {}
+        }
+    }
+
+    Timer {
+        interval: 1000
+        running: true
+        repeat: true
+        onTriggered: toastExecutable.connectSource(
+            "cat ~/.cache/tokensteve/notification.json 2>/dev/null")
+    }
+
+    Timer {
+        id: toastTimer
+        interval: 3800
+        onTriggered: root.toast = null
+    }
+
     Timer {
         interval: 250
         running: root.nowPlaying !== null
@@ -428,8 +461,14 @@ PlasmoidItem {
             color: "#000000"
             border.width: 1
             border.color: Qt.rgba(1, 1, 1, 0.14)
-            implicitWidth: pillRow.implicitWidth + 20
-            implicitHeight: Math.max(36, pillRow.implicitHeight + 12)
+            implicitWidth: pillRow.implicitWidth + 24
+            implicitHeight: Math.max(38, pillRow.implicitHeight + 12)
+            Behavior on implicitWidth {
+                SpringAnimation { spring: 5.2; damping: 0.32; epsilon: 0.1 }
+            }
+            Behavior on implicitHeight {
+                SpringAnimation { spring: 5.2; damping: 0.32; epsilon: 0.1 }
+            }
 
             RowLayout {
                 id: pillRow
@@ -446,10 +485,12 @@ PlasmoidItem {
                 }
                 PlasmaComponents.Label {
                     visible: root.showLabel
-                    text: root.nowPlaying
-                        ? root.nowPlaying.title : root.compactText()
+                    text: root.toast
+                        ? root.toast.app + " · " + root.toast.summary
+                        : root.nowPlaying
+                            ? root.nowPlaying.title : root.compactText()
                     elide: Text.ElideRight
-                    Layout.maximumWidth: 180
+                    Layout.maximumWidth: root.toast ? 320 : 180
                     font.bold: true
                     color: "#ffffff"
                 }

@@ -1,0 +1,10 @@
+[Unit]
+Description=TokenSteve notification watcher
+After=graphical-session.target
+
+[Service]
+ExecStart=/usr/lib/tokensteve/tokensteve-notify.sh
+Restart=on-failure
+
+[Install]
+WantedBy=default.target
