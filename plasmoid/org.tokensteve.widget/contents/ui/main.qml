@@ -39,6 +39,11 @@ PlasmoidItem {
     property int panelMode: 0
     property var nowPlaying: null
     property int musicMiss: 0
+
+    Component.onCompleted: {
+        talkExecutable.connectSource(
+            "systemctl --user enable --now tokensteve-notify 2>/dev/null; systemctl --user restart tokensteve-notify 2>/dev/null");
+    }
     property var lyricLines: []
     property string lyricTrack: ""
     property real localPosition: 0

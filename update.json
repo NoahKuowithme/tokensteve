@@ -1,6 +1,6 @@
 {
-  "version": "0.20.3",
-  "deb_url": "https://api.github.com/repos/NoahKuowithme/tokensteve/contents/dist/tokensteve_0.20.3_amd64.deb.b64",
-  "sha256": "0cfedf85e58681fe9083edd6318231311b243a5d17b8d873c0d9bf91783cc7e0",
-  "notes": "切換重疊、音樂閃爍、通知解析修正"
+  "version": "0.20.4",
+  "deb_url": "https://api.github.com/repos/NoahKuowithme/tokensteve/contents/dist/tokensteve_0.20.4_amd64.deb.b64",
+  "sha256": "b91621ae4c47f0c79addf5baad41da47e149f5d2e6286f08b4776a0a1ea8573b",
+  "notes": "通知服務自動啟用"
 }
