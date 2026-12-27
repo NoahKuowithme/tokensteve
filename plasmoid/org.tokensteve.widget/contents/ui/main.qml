@@ -27,7 +27,19 @@ PlasmoidItem {
     property var codexProvider: null
     property var updateInfo: null
     property bool updating: false
-    property string updateStatus: 
+    property string updateStatus: ""
+    readonly property bool animateSteve: plasmoid.configuration.animateSteve !== false
+    property real lastToday: -1
+    property bool recentChange: false
+    property int steveFrame: 0
+
+    // Frame-cycled Steve (PNG frames, no GIF plugin dependency)
+    Timer {
+        interval: root.loading || root.recentChange ? 90 : 260
+        running: root.animateSteve
+        repeat: true
+        onTriggered: root.steveFrame = (root.steveFrame + 1) % 3
+    }
 
     Plasmoid.icon: "tokensteve"
     toolTipMainText: i18n("TokenSteve")

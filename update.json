@@ -1,6 +1,6 @@
 {
-  "version": "0.4.1",
-  "deb_url": "https://api.github.com/repos/NoahKuowithme/tokensteve/contents/dist/tokensteve_0.4.1_amd64.deb.b64",
-  "sha256": "529ea4184db66f7fdf7a52c01d535fcf1c0c16fd90e26a56b29bad91ebf819bd",
-  "notes": "Steve 動畫改 PNG 幀輪播（不依賴 GIF plugin）"
+  "version": "0.4.2",
+  "deb_url": "https://api.github.com/repos/NoahKuowithme/tokensteve/contents/dist/tokensteve_0.4.2_amd64.deb.b64",
+  "sha256": "2839f60553a37b16a713781d12498e5152b7819192911dc860014eb007ab02e2",
+  "notes": "修 QML 語法錯誤（Steve 動畫屬性宣告遺失）"
 }
