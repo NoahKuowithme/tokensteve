@@ -548,8 +548,8 @@ PlasmoidItem {
     }
 
     fullRepresentation: PlasmaExtras.Representation {
-        Layout.preferredWidth: Kirigami.Units.gridUnit * 38
-        Layout.preferredHeight: Kirigami.Units.gridUnit * 46
+        Layout.preferredWidth: root.panelMode === 1 ? 760 : Kirigami.Units.gridUnit * 38
+        Layout.preferredHeight: root.panelMode === 1 ? 264 : Kirigami.Units.gridUnit * 46
         Layout.minimumWidth: Kirigami.Units.gridUnit * 20
         Layout.minimumHeight: Kirigami.Units.gridUnit * 20
 
@@ -622,7 +622,14 @@ PlasmoidItem {
                             text: modelData
                             checkable: true
                             checked: root.panelMode === index
-                            Layout.minimumHeight: 40
+                            flat: true
+                            Layout.minimumHeight: 32
+                            background: Rectangle {
+                                radius: 8
+                                color: parent.checked
+                                    ? Qt.rgba(1, 1, 1, 0.15)
+                                    : "transparent"
+                            }
                             onClicked: root.panelMode = index
                         }
                     }
@@ -1096,14 +1103,16 @@ PlasmoidItem {
                 id: musicColumn
                 y: 0
                 visible: root.panelMode === 1
-                width: flick.width - 32
-                x: 16
-                spacing: 16
+                width: flick.width - 40
+                x: 20
+                y: 8
+                spacing: 24
 
-                SteveCard {
+                ColumnLayout {
                     Layout.fillWidth: false
-                    Layout.preferredWidth: (flick.width - 48) * 0.56
+                    Layout.preferredWidth: (flick.width - 56) * 0.56
                     Layout.alignment: Qt.AlignTop
+                    spacing: 16
                     PlasmaComponents.Label {
                         visible: !root.nowPlaying
                         text: i18n("沒有偵測到播放中的音樂（Spotify 或其他 MPRIS 播放器）")
@@ -1115,9 +1124,9 @@ PlasmoidItem {
                         Layout.fillWidth: true
                         spacing: 16
                         Rectangle {
-                            Layout.preferredWidth: 76
-                            Layout.preferredHeight: 76
-                            radius: 16
+                            Layout.preferredWidth: 96
+                            Layout.preferredHeight: 96
+                            radius: 12
                             clip: true
                             color: "#2c2c2e"
                             Image {
@@ -1125,25 +1134,37 @@ PlasmoidItem {
                                 source: root.nowPlaying ? root.nowPlaying.art : ""
                                 fillMode: Image.PreserveAspectCrop
                             }
+                            PlasmaComponents.Label {
+                                anchors.centerIn: parent
+                                visible: !root.nowPlaying || !root.nowPlaying.art
+                                text: "\u266A"
+                                font.pixelSize: 40
+                                color: Qt.rgba(1, 1, 1, 0.4)
+                            }
                         }
                         ColumnLayout {
                             Layout.fillWidth: true
                             spacing: 2
                             PlasmaComponents.Label {
                                 text: root.nowPlaying ? root.nowPlaying.title : ""
-                                font.bold: true
-                                font.pointSize: Kirigami.Theme.defaultFont.pointSize * 1.15
+                                font.family: "Inter, Noto Sans CJK TC, sans-serif"
+                                font.weight: Font.DemiBold
+                                font.pixelSize: 17
+                                color: "#ffffff"
                                 elide: Text.ElideRight
                                 Layout.fillWidth: true
                             }
                             PlasmaComponents.Label {
                                 text: root.nowPlaying
                                     ? root.nowPlaying.artist : ""
-                                opacity: root.secondaryOpacity
+                                font.family: "Inter, Noto Sans CJK TC, sans-serif"
+                                font.pixelSize: 13
+                                color: Qt.rgba(1, 1, 1, 0.55)
                                 elide: Text.ElideRight
                                 Layout.fillWidth: true
                             }
                             PlasmaComponents.Label {
+                                visible: false
                                 text: root.nowPlaying
                                     ? root.fmtTime(root.localPosition) + " / "
                                         + root.fmtTime(root.nowPlaying.length) : ""
@@ -1156,9 +1177,9 @@ PlasmoidItem {
                         id: seekBar
                         visible: root.nowPlaying !== null
                         Layout.fillWidth: true
-                        height: 14
-                        radius: 7
-                        color: Qt.rgba(1, 1, 1, 0.15)
+                        height: 4
+                        radius: 2
+                        color: Qt.rgba(1, 1, 1, 0.2)
                         MouseArea {
                             anchors.fill: parent
                             onClicked: function (mouse) {
@@ -1178,10 +1199,10 @@ PlasmoidItem {
                                 && root.nowPlaying.length > 0
                                 ? Math.min(1, root.localPosition
                                                / root.nowPlaying.length) : 0)
-                            height: 5
+                            height: 4
                             anchors.verticalCenter: parent.verticalCenter
-                            radius: 3
-                            color: "#1ed760"
+                            radius: 2
+                            color: "#ffffff"
                         }
                     }
                     PlasmaComponents.Label {
@@ -1227,16 +1248,17 @@ PlasmoidItem {
                     }
                 }
 
-                SteveCard {
+                ColumnLayout {
                     visible: root.nowPlaying !== null
                     Layout.fillWidth: false
-                    Layout.preferredWidth: (flick.width - 48) * 0.42
+                    Layout.preferredWidth: (flick.width - 56) * 0.42
                     Layout.alignment: Qt.AlignTop
-                    PlasmaExtras.Heading { level: 3; text: i18n("歌詞") }
+                    spacing: 8
                     PlasmaComponents.Label {
                         visible: root.lyricLines.length === 0
-                        text: i18n("找不到歌詞（LRCLIB）")
-                        opacity: root.secondaryOpacity
+                        text: i18n("找不到歌詞")
+                        Layout.alignment: Qt.AlignHCenter
+                        color: Qt.rgba(1, 1, 1, 0.35)
                     }
                     Repeater {
                         model: root.lyricLines
@@ -1247,13 +1269,12 @@ PlasmoidItem {
                             text: modelData.text
                             wrapMode: Text.WordWrap
                             Layout.fillWidth: true
-                            font.bold: index === cur
-                            font.pointSize: index === cur
-                                ? Kirigami.Theme.defaultFont.pointSize * 1.25
-                                : Kirigami.Theme.defaultFont.pointSize
-                            opacity: index === cur ? 1 : 0.55
+                            font.family: "Inter, Noto Sans CJK TC, sans-serif"
+                            font.weight: index === cur
+                                ? Font.DemiBold : Font.Normal
+                            font.pixelSize: index === cur ? 18 : 15
                             color: index === cur
-                                ? "#ffffff" : Kirigami.Theme.textColor
+                                ? "#ffffff" : Qt.rgba(1, 1, 1, 0.3)
                         }
                     }
                 }
