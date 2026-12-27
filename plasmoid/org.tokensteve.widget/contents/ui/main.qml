@@ -114,6 +114,26 @@ PlasmoidItem {
     function steveLines() {
         if (!root.report) return [i18n("還在讀紀錄，等我一下…")];
         var lines = [];
+        var maxUsed = 0;
+        root.quotaProviders().forEach(function (p) {
+            p.rate_limits.forEach(function (l) {
+                maxUsed = Math.max(maxUsed, l.used_percent);
+            });
+        });
+        var todayTotal = root.report.totals.today.total;
+        var score = maxUsed > 0 ? maxUsed
+            : todayTotal >= 100000000 ? 95
+            : todayTotal >= 50000000 ? 70
+            : todayTotal >= 10000000 ? 50
+            : todayTotal >= 1000000 ? 30
+            : todayTotal > 0 ? 10 : 0;
+        lines.push(score >= 100 ? i18n("SWARM IT!!! 額度全滿，重置見")
+            : score >= 90 ? i18n("算力不足… hushus，would you like fries with that?")
+            : score >= 70 ? i18n("MORE AGENTS, MORE CODE, MORE TOKENS! 麥當勞打工預備")
+            : score >= 50 ? i18n("API CALL!!! tokenmaxxing 中，MEGACOOK")
+            : score >= 30 ? i18n("treasure or trash? 燒了再說")
+            : score >= 10 ? i18n("算力不足？這叫 tokenminning，省著點")
+            : i18n("usage 0：你還在用自己的腦想嗎？hushus"));
         lines.push(i18n("今天已經燒了 %1 token！",
                         root.fmt(root.report.totals.today.total)));
         if (root.report.top_models.length > 0) {

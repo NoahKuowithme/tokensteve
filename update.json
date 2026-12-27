@@ -1,6 +1,6 @@
 {
-  "version": "0.15.0",
-  "deb_url": "https://api.github.com/repos/NoahKuowithme/tokensteve/contents/dist/tokensteve_0.15.0_amd64.deb.b64",
-  "sha256": "5ae6e0b948fa6716066815dfb903df5534eeb3b11de0531d764c6990396fe908",
-  "notes": "SWARM IT 檔位（面板可切換/關閉）"
+  "version": "0.16.0",
+  "deb_url": "https://api.github.com/repos/NoahKuowithme/tokensteve/contents/dist/tokensteve_0.16.0_amd64.deb.b64",
+  "sha256": "c6c43d4757e972ebf07bf69672782f69fcdca0ce4d0cbcf6bb1d4683187fe77b",
+  "notes": "SWARM IT 檔位 + meme 報告評語"
 }

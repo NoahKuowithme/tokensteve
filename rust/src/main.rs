@@ -16,7 +16,7 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::time::{SystemTime, UNIX_EPOCH};
 
-const VERSION: &str = "0.15.0";
+const VERSION: &str = "0.16.0";
 const CACHE_VERSION: u64 = 1;
 const PERIODS: [&str; 3] = ["today", "7d", "30d"];
 const PERIOD_LIMITS: [i64; 3] = [0, 6, 29];
@@ -1584,11 +1584,70 @@ fn bucket_total(report: &Value, period: &str) -> u64 {
         .unwrap_or(0)
 }
 
+
+fn meme_line(report: &Value) -> String {
+    let mut max_used = 0.0f64;
+    if let Some(providers) = report.get("providers").and_then(|v| v.as_array()) {
+        for provider in providers {
+            if let Some(limits) = provider.get("rate_limits").and_then(|v| v.as_array()) {
+                for limit in limits {
+                    let used = limit
+                        .get("used_percent")
+                        .and_then(|v| v.as_f64())
+                        .unwrap_or(0.0);
+                    if used > max_used {
+                        max_used = used;
+                    }
+                }
+            }
+        }
+    }
+    let today = report
+        .get("totals")
+        .and_then(|t| t.get("today"))
+        .and_then(|b| b.get("total"))
+        .and_then(|v| v.as_u64())
+        .unwrap_or(0);
+    // No quota data: grade by today's burn instead.
+    let score = if max_used > 0.0 {
+        max_used
+    } else if today >= 100_000_000 {
+        95.0
+    } else if today >= 50_000_000 {
+        70.0
+    } else if today >= 10_000_000 {
+        50.0
+    } else if today >= 1_000_000 {
+        30.0
+    } else if today > 0 {
+        10.0
+    } else {
+        0.0
+    };
+    let line = if score >= 100.0 {
+        "SWARM IT!!! 額度全滿，重置見"
+    } else if score >= 90.0 {
+        "算力不足… hushus，would you like fries with that?"
+    } else if score >= 70.0 {
+        "MORE AGENTS, MORE CODE, MORE TOKENS! 麥當勞打工預備"
+    } else if score >= 50.0 {
+        "API CALL!!! tokenmaxxing 中，MEGACOOK"
+    } else if score >= 30.0 {
+        "treasure or trash? 燒了再說"
+    } else if score >= 10.0 {
+        "算力不足？這叫 tokenminning，省著點"
+    } else {
+        "usage 0：你還在用自己的腦想嗎？hushus"
+    };
+    format!("Steve 評語：{line}")
+}
+
 fn print_text(report: &Value) {
     println!(
         "TokenSteve  {}",
         report.get("generated_at").and_then(|v| v.as_str()).unwrap_or("")
     );
+    println!("{}", meme_line(report));
     println!("{:<18}{:>10}{:>10}{:>10}  備註", "來源", "今天", "7 天", "30 天");
     if let Some(providers) = report.get("providers").and_then(|v| v.as_array()) {
         for provider in providers {
