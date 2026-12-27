@@ -16,7 +16,7 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::time::{SystemTime, UNIX_EPOCH};
 
-const VERSION: &str = "0.4.2";
+const VERSION: &str = "0.4.3";
 const CACHE_VERSION: u64 = 1;
 const PERIODS: [&str; 3] = ["today", "7d", "30d"];
 const PERIOD_LIMITS: [i64; 3] = [0, 6, 29];
@@ -1631,6 +1631,9 @@ fn main() {
         println!("{VERSION}");
         return;
     }
+    if has("--setup") {
+        std::process::exit(setup());
+    }
     if has("--init-config") {
         std::process::exit(init_config());
     }
@@ -1831,4 +1834,95 @@ fn self_update(config: &Map<String, Value>) -> i32 {
         eprintln!("安裝失敗或已取消；deb 留在 {}", dest.display());
         1
     }
+}
+
+
+// ------------------------------------------------------------- setup ------
+fn prompt_secret(label: &str, current_set: bool) -> String {
+    use std::io::BufRead;
+    print!(
+        "{label}{}（貼上後 Enter，輸入不顯示；直接 Enter 跳過）：",
+        if current_set { "（已設定）" } else { "" }
+    );
+    let _ = std::io::stdout().flush();
+    let _ = Command::new("stty").arg("-echo").stderr(Stdio::null()).status();
+    let mut line = String::new();
+    let _ = std::io::stdin().lock().read_line(&mut line);
+    let _ = Command::new("stty").arg("echo").stderr(Stdio::null()).status();
+    println!();
+    line.trim().to_string()
+}
+
+fn setup() -> i32 {
+    let path = config_dir().join("tokensteve").join("config.json");
+    let mut config = load_config();
+    println!("TokenSteve API 串接設定（key 只存在本機 {}，權限 0600）", path.display());
+    println!("1. OpenAI Admin key：platform.openai.com → Settings → Organization → Admin keys");
+    println!("2. Anthropic Admin key：console.anthropic.com → Settings → Admin keys");
+    println!("3. GitHub 唯讀 token：github.com → Settings → Developer settings → Fine-grained tokens");
+    println!("   （Repository access 只選 tokensteve，Contents Read-only）\n");
+    for (key, label) in [
+        ("openai_admin_key", "OpenAI Admin key (sk-admin-…)"),
+        ("anthropic_admin_key", "Anthropic Admin key"),
+        ("github_token", "GitHub 唯讀 token (github_pat_…)"),
+    ] {
+        let current = config
+            .get(key)
+            .and_then(|v| v.as_str())
+            .map(|s| !s.is_empty())
+            .unwrap_or(false);
+        let value = prompt_secret(label, current);
+        if !value.is_empty() {
+            config.insert(key.to_string(), Value::String(value));
+        }
+    }
+    if let Some(parent) = path.parent() {
+        let _ = std::fs::create_dir_all(parent);
+    }
+    let text = serde_json::to_string_pretty(&Value::Object(config.clone()))
+        .unwrap_or_default();
+    if std::fs::write(&path, text + "\n").is_err() {
+        eprintln!("無法寫入設定檔：{}", path.display());
+        return 1;
+    }
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let _ = std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o600));
+    }
+    println!("\n已儲存。驗證中…");
+    let info = check_update(&config);
+    if info.get("update_available").and_then(|v| v.as_bool()) == Some(true) {
+        println!("更新通道：通（有新版 {}，widget 點「立即更新」或跑 tokensteve --self-update）",
+                 str_field(&info, "latest"));
+    } else if let Some(error) = info.get("error").and_then(|v| v.as_str()) {
+        println!("更新通道：未通（{error}）——檢查 github_token 是否填對、權限是否選到 tokensteve repo");
+    } else {
+        println!("更新通道：通（已是最新版 {VERSION}）");
+    }
+    let report = collect(true, true, true);
+    if let Some(providers) = report.get("providers").and_then(|v| v.as_array()) {
+        for provider in providers {
+            let id = str_field(provider, "id");
+            if id == "openai-api" || id == "anthropic-api" {
+                let total = provider
+                    .get("periods")
+                    .and_then(|p| p.get("30d"))
+                    .and_then(|b| b.get("total"))
+                    .and_then(|v| v.as_u64())
+                    .unwrap_or(0);
+                println!(
+                    "{}：{}（近 30 天 {} tokens）",
+                    str_field(provider, "name"),
+                    str_field(provider, "status"),
+                    fmt_tokens(total)
+                );
+                let note = str_field(provider, "note");
+                if !note.is_empty() {
+                    println!("  {note}");
+                }
+            }
+        }
+    }
+    0
 }

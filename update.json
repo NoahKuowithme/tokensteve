@@ -1,6 +1,6 @@
 {
-  "version": "0.4.2",
-  "deb_url": "https://api.github.com/repos/NoahKuowithme/tokensteve/contents/dist/tokensteve_0.4.2_amd64.deb.b64",
-  "sha256": "2839f60553a37b16a713781d12498e5152b7819192911dc860014eb007ab02e2",
-  "notes": "修 QML 語法錯誤（Steve 動畫屬性宣告遺失）"
+  "version": "0.4.3",
+  "deb_url": "https://api.github.com/repos/NoahKuowithme/tokensteve/contents/dist/tokensteve_0.4.3_amd64.deb.b64",
+  "sha256": "ad2add9fd4708c0caca86d4d7a399d00f110e20aaad3ab2521de82863c5d1f30",
+  "notes": "Steve 白底圓角不去背、tokensteve --setup 互動串接 API"
 }
