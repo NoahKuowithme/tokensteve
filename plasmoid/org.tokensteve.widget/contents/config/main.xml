@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<kcfg xmlns="http://www.kde.org/standards/kcfg/1.0"
+      xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+      xsi:schemaLocation="http://www.kde.org/standards/kcfg/1.0
+                          http://www.kde.org/standards/kcfg/1.0/kcfg.xsd">
+  <kcfgfile name=""/>
+  <group name="General">
+    <entry name="refreshMinutes" type="Int">
+      <label>Refresh interval in minutes</label>
+      <default>1</default>
+    </entry>
+    <entry name="compactMode" type="String">
+      <label>Panel compact display: today, codexLimit or month</label>
+      <default>today</default>
+    </entry>
+    <entry name="showLabel" type="Bool">
+      <label>Show text next to the panel icon</label>
+      <default>true</default>
+    </entry>
+    <entry name="animateSteve" type="Bool">
+      <label>Animate Steve in the panel</label>
+      <default>true</default>
+    </entry>
+  </group>
+</kcfg>

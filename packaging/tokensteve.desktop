@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=TokenSteve
+Comment=追蹤 Codex、Gemini、Claude、OpenCode 與 GPT API 的 token 用量
+Exec=/usr/lib/tokensteve/terminal.sh
+Icon=tokensteve
+Terminal=true
+Categories=System;Monitor;
+Keywords=token;codex;gemini;claude;opencode;gpt;usage;steve;

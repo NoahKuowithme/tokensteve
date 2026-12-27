@@ -1,0 +1,52 @@
+import QtQuick
+import QtQuick.Controls as QQC2
+import QtQuick.Layouts
+import org.kde.kirigami as Kirigami
+
+Kirigami.FormLayout {
+    id: page
+
+    property alias cfg_refreshMinutes: refreshSpin.value
+    property alias cfg_showLabel: showLabelCheck.checked
+    property alias cfg_animateSteve: animateSteveCheck.checked
+    property string cfg_compactMode: "today"
+
+    QQC2.SpinBox {
+        id: refreshSpin
+        Kirigami.FormData.label: i18n("更新間隔（分鐘）:")
+        from: 1
+        to: 120
+    }
+
+    QQC2.ComboBox {
+        id: compactCombo
+        Kirigami.FormData.label: i18n("Panel 顯示:")
+        textRole: "text"
+        valueRole: "value"
+        model: [
+            { text: i18n("今天總 token"), value: "today" },
+            { text: i18n("Codex 額度百分比"), value: "codexLimit" },
+            { text: i18n("近 30 天總 token"), value: "month" }
+        ]
+        Component.onCompleted: currentIndex = indexOfValue(page.cfg_compactMode)
+        onActivated: page.cfg_compactMode = currentValue
+    }
+
+    QQC2.CheckBox {
+        id: showLabelCheck
+        Kirigami.FormData.label: i18n("Panel 文字:")
+        text: i18n("在圖示旁顯示數字")
+    }
+
+    QQC2.CheckBox {
+        id: animateSteveCheck
+        Kirigami.FormData.label: i18n("Steve 動畫:")
+        text: i18n("讓 Steve 在 panel 動起來")
+    }
+
+    QQC2.Label {
+        Kirigami.FormData.label: i18n("API key:")
+        text: i18n("執行 tokensteve --init-config 後編輯\n~/.config/tokensteve/config.json")
+        wrapMode: Text.WordWrap
+    }
+}

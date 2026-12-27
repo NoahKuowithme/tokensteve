@@ -1,0 +1,1834 @@
+//! TokenSteve backend (Rust).
+//!
+//! Reads local CLI session logs (Codex, Claude Code, Gemini CLI, OpenCode)
+//! and, when an admin key is configured, the OpenAI / Anthropic organization
+//! usage APIs. Prints JSON for the KDE Plasma plasmoid or a text table.
+//!
+//! Only external tools: `curl` for the two HTTPS APIs and `sqlite3` for the
+//! OpenCode database (both declared as package dependencies). API keys come
+//! from the environment or ~/.config/tokensteve/config.json (0600) and are
+//! never printed; curl receives them via stdin config, not argv.
+
+use serde_json::{json, Map, Value};
+use std::collections::{BTreeMap, HashMap, HashSet};
+use std::io::{BufRead, BufReader, Read, Write};
+use std::path::{Path, PathBuf};
+use std::process::{Command, Stdio};
+use std::time::{SystemTime, UNIX_EPOCH};
+
+const VERSION: &str = "0.4.0";
+const CACHE_VERSION: u64 = 1;
+const PERIODS: [&str; 3] = ["today", "7d", "30d"];
+const PERIOD_LIMITS: [i64; 3] = [0, 6, 29];
+
+// ---------------------------------------------------------------- time ----
+fn now_epoch() -> i64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|d| d.as_secs() as i64)
+        .unwrap_or(0)
+}
+
+fn local_offset() -> i64 {
+    use std::sync::OnceLock;
+    static OFFSET: OnceLock<i64> = OnceLock::new();
+    *OFFSET.get_or_init(|| {
+        if let Ok(out) = Command::new("date").arg("+%z").output() {
+            let text = String::from_utf8_lossy(&out.stdout);
+            let text = text.trim();
+            if text.len() == 5 {
+                let sign = if text.starts_with('-') { -1 } else { 1 };
+                let hours: i64 = text[1..3].parse().unwrap_or(0);
+                let mins: i64 = text[3..5].parse().unwrap_or(0);
+                return sign * (hours * 3600 + mins * 60);
+            }
+        }
+        0
+    })
+}
+
+fn civil_from_days(z: i64) -> (i64, u32, u32) {
+    let z = z + 719_468;
+    let era = if z >= 0 { z } else { z - 146_096 } / 146_097;
+    let doe = z - era * 146_097;
+    let yoe = (doe - doe / 1460 + doe / 36_524 - doe / 146_096) / 365;
+    let y = yoe + era * 400;
+    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+    let mp = (5 * doy + 2) / 153;
+    let d = (doy - (153 * mp + 2) / 5 + 1) as u32;
+    let m = if mp < 10 { mp + 3 } else { mp - 9 } as u32;
+    (if m <= 2 { y + 1 } else { y }, m, d)
+}
+
+fn days_from_civil(y: i64, m: u32, d: u32) -> i64 {
+    let y = if m <= 2 { y - 1 } else { y };
+    let era = if y >= 0 { y } else { y - 399 } / 400;
+    let yoe = y - era * 400;
+    let mp = if m > 2 { m - 3 } else { m + 9 } as i64;
+    let doy = (153 * mp + 2) / 5 + d as i64 - 1;
+    let doe = yoe * 365 + yoe / 4 - yoe / 100 + doy;
+    era * 146_097 + doe - 719_468
+}
+
+fn local_days(epoch: i64) -> i64 {
+    (epoch + local_offset()).div_euclid(86_400)
+}
+
+fn format_local(epoch: i64) -> String {
+    let shifted = epoch + local_offset();
+    let days = shifted.div_euclid(86_400);
+    let secs = shifted.rem_euclid(86_400);
+    let (y, m, d) = civil_from_days(days);
+    let off = local_offset();
+    let sign = if off < 0 { '-' } else { '+' };
+    let off = off.abs();
+    format!(
+        "{:04}-{:02}-{:02}T{:02}:{:02}:{:02}{}{:02}:{:02}",
+        y, m, d,
+        secs / 3600, (secs % 3600) / 60, secs % 60,
+        sign, off / 3600, (off % 3600) / 60
+    )
+}
+
+fn parse_ts(value: &Value) -> Option<i64> {
+    match value {
+        Value::Number(n) => {
+            let v = n.as_f64()?;
+            Some(if v > 1e11 { (v / 1000.0) as i64 } else { v as i64 })
+        }
+        Value::String(s) => parse_iso(s),
+        _ => None,
+    }
+}
+
+fn parse_iso(text: &str) -> Option<i64> {
+    let text = text.trim();
+    if text.len() < 19 {
+        return None;
+    }
+    let num = |a: usize, b: usize| text.get(a..b)?.parse::<i64>().ok();
+    let year = num(0, 4)?;
+    let month = num(5, 7)? as u32;
+    let day = num(8, 10)? as u32;
+    let hour = num(11, 13)?;
+    let min = num(14, 16)?;
+    let sec = num(17, 19)?;
+    let rest = &text[19..];
+    let offset = if rest.starts_with('Z') || rest.is_empty() {
+        0
+    } else {
+        let tail = rest.trim_start_matches(|c: char| c == '.' || c.is_ascii_digit());
+        if tail.starts_with('Z') || tail.is_empty() {
+            0
+        } else {
+            let sign = if tail.starts_with('-') { -1 } else { 1 };
+            let digits: String = tail.chars().filter(|c| c.is_ascii_digit()).collect();
+            if digits.len() < 4 {
+                return None;
+            }
+            let h: i64 = digits[0..2].parse().ok()?;
+            let m: i64 = digits[2..4].parse().ok()?;
+            sign * (h * 3600 + m * 60)
+        }
+    };
+    Some(days_from_civil(year, month, day) * 86_400 + hour * 3600 + min * 60 + sec - offset)
+}
+
+// --------------------------------------------------------------- paths ----
+fn home_dir() -> PathBuf {
+    for var in ["TOKENSTEVE_HOME", "AI_TOKEN_MONITOR_HOME"] {
+        if let Ok(v) = std::env::var(var) {
+            if !v.is_empty() {
+                return PathBuf::from(v);
+            }
+        }
+    }
+    PathBuf::from(std::env::var("HOME").unwrap_or_else(|_| "/".into()))
+}
+
+fn config_dir() -> PathBuf {
+    match std::env::var("XDG_CONFIG_HOME") {
+        Ok(v) if !v.is_empty() => PathBuf::from(v),
+        _ => home_dir().join(".config"),
+    }
+}
+
+fn cache_dir() -> PathBuf {
+    let base = match std::env::var("XDG_CACHE_HOME") {
+        Ok(v) if !v.is_empty() => PathBuf::from(v),
+        _ => home_dir().join(".cache"),
+    };
+    base.join("tokensteve")
+}
+
+fn load_config() -> Map<String, Value> {
+    for name in ["tokensteve", "ai-token-monitor"] {
+        let path = config_dir().join(name).join("config.json");
+        if let Ok(text) = std::fs::read_to_string(&path) {
+            if let Ok(Value::Object(map)) = serde_json::from_str::<Value>(&text) {
+                return map;
+            }
+        }
+    }
+    Map::new()
+}
+
+fn cfg_value(config: &Map<String, Value>, key: &str, env_names: &[&str]) -> String {
+    for name in env_names {
+        if let Ok(v) = std::env::var(name) {
+            if !v.trim().is_empty() {
+                return v.trim().to_string();
+            }
+        }
+    }
+    config.get(key).and_then(|v| v.as_str()).unwrap_or("").trim().to_string()
+}
+
+fn num(value: Option<&Value>) -> u64 {
+    match value {
+        Some(Value::Number(n)) => n.as_u64().unwrap_or_else(|| {
+            n.as_f64().map(|f| if f > 0.0 { f as u64 } else { 0 }).unwrap_or(0)
+        }),
+        _ => 0,
+    }
+}
+
+fn str_field(value: &Value, key: &str) -> String {
+    value.get(key).and_then(|v| v.as_str()).unwrap_or("").to_string()
+}
+
+// -------------------------------------------------------------- buckets ---
+#[derive(Clone, Default)]
+struct Bucket {
+    input: u64,
+    cached: u64,
+    output: u64,
+    reasoning: u64,
+    total: u64,
+    requests: u64,
+    cost_usd: f64,
+}
+
+#[derive(Clone, Default)]
+struct Usage {
+    input: u64,
+    cached: u64,
+    output: u64,
+    reasoning: u64,
+    total: u64,
+    requests: u64,
+    cost_usd: f64,
+}
+
+impl Usage {
+    fn effective_total(&self) -> u64 {
+        if self.total > 0 { self.total } else { self.input + self.output }
+    }
+    fn to_json(&self) -> Value {
+        json!({
+            "input": self.input, "cached": self.cached, "output": self.output,
+            "reasoning": self.reasoning, "total": self.total,
+            "requests": self.requests, "cost_usd": self.cost_usd,
+        })
+    }
+    fn from_json(v: &Value) -> Usage {
+        Usage {
+            input: num(v.get("input")),
+            cached: num(v.get("cached")),
+            output: num(v.get("output")),
+            reasoning: num(v.get("reasoning")),
+            total: num(v.get("total")),
+            requests: num(v.get("requests")),
+            cost_usd: v.get("cost_usd").and_then(|x| x.as_f64()).unwrap_or(0.0),
+        }
+    }
+}
+
+impl Bucket {
+    fn fill(&mut self, usage: &Usage, total: u64) {
+        self.input += usage.input;
+        self.cached += usage.cached;
+        self.output += usage.output;
+        self.reasoning += usage.reasoning;
+        self.total += total;
+        self.requests += usage.requests;
+        self.cost_usd += usage.cost_usd;
+    }
+    fn add_bucket(&mut self, other: &Bucket) {
+        self.input += other.input;
+        self.cached += other.cached;
+        self.output += other.output;
+        self.reasoning += other.reasoning;
+        self.total += other.total;
+        self.requests += other.requests;
+        self.cost_usd += other.cost_usd;
+    }
+    fn to_json(&self) -> Value {
+        json!({
+            "input": self.input, "cached": self.cached, "output": self.output,
+            "reasoning": self.reasoning, "total": self.total,
+            "requests": self.requests,
+            "cost_usd": (self.cost_usd * 10000.0).round() / 10000.0,
+        })
+    }
+}
+
+fn periods_json(periods: &[Bucket; 3]) -> Value {
+    let mut map = Map::new();
+    for (i, name) in PERIODS.iter().enumerate() {
+        map.insert(name.to_string(), periods[i].to_json());
+    }
+    Value::Object(map)
+}
+
+#[derive(Clone)]
+struct Entry {
+    key: String,
+    label: String,
+    detail: String,
+    provider: String,
+    provider_id: String,
+    periods: [Bucket; 3],
+    last_event: Option<i64>,
+}
+
+impl Entry {
+    fn to_json(&self, grand_30d: u64) -> Value {
+        let share = if grand_30d > 0 {
+            (1000.0 * self.periods[2].total as f64 / grand_30d as f64).round() / 10.0
+        } else {
+            0.0
+        };
+        json!({
+            "key": self.key, "label": self.label, "detail": self.detail,
+            "provider": self.provider, "provider_id": self.provider_id,
+            "periods": periods_json(&self.periods),
+            "last_event": self.last_event.map(format_local),
+            "share_30d_percent": share,
+        })
+    }
+}
+
+struct Provider {
+    id: String,
+    name: String,
+    source: String,
+    status: String,
+    note: String,
+    plan: String,
+    rate_limits: Vec<Value>,
+    last_event: Option<i64>,
+    buckets: [Bucket; 3],
+    breakdowns: [BTreeMap<String, Entry>; 3],
+}
+
+impl Provider {
+    fn new(id: &str, name: &str, source: &str) -> Provider {
+        Provider {
+            id: id.into(), name: name.into(), source: source.into(),
+            status: "no_data".into(), note: String::new(), plan: String::new(),
+            rate_limits: Vec::new(), last_event: None,
+            buckets: Default::default(), breakdowns: Default::default(),
+        }
+    }
+
+    fn breakdown(&mut self, kind: usize, key: &str, label: &str, detail: &str,
+                 age: i64, usage: &Usage, total: u64, when: i64) {
+        if key.is_empty() {
+            return;
+        }
+        let provider_name = self.name.clone();
+        let provider_id = self.id.clone();
+        let entry = self.breakdowns[kind]
+            .entry(key.to_string())
+            .or_insert_with(|| Entry {
+                key: key.to_string(),
+                label: if label.is_empty() { key.to_string() } else { label.to_string() },
+                detail: detail.to_string(),
+                provider: provider_name,
+                provider_id,
+                periods: Default::default(),
+                last_event: None,
+            });
+        if !label.is_empty() && entry.label == entry.key {
+            entry.label = label.to_string();
+        }
+        if !detail.is_empty() && entry.detail.is_empty() {
+            entry.detail = detail.to_string();
+        }
+        for (i, limit) in PERIOD_LIMITS.iter().enumerate() {
+            if age <= *limit {
+                entry.periods[i].fill(usage, total);
+            }
+        }
+        if entry.last_event.map(|t| when > t).unwrap_or(true) {
+            entry.last_event = Some(when);
+        }
+    }
+
+    fn add(&mut self, when: Option<i64>, usage: &Usage, model: &str,
+           place: &str, session: &str, session_label: &str) {
+        let when = when.unwrap_or_else(now_epoch);
+        let age = (local_days(now_epoch()) - local_days(when)).max(0);
+        if age > 29 {
+            return;
+        }
+        let total = usage.effective_total();
+        if total == 0 && usage.requests == 0 && usage.cost_usd == 0.0 {
+            return;
+        }
+        for (i, limit) in PERIOD_LIMITS.iter().enumerate() {
+            if age <= *limit {
+                self.buckets[i].fill(usage, total);
+            }
+        }
+        let place_label = if place.starts_with('/') {
+            Path::new(place).file_name()
+                .map(|s| s.to_string_lossy().to_string())
+                .unwrap_or_else(|| place.to_string())
+        } else {
+            place.to_string()
+        };
+        let place_detail = if place.starts_with('/') { place } else { "" };
+        self.breakdown(0, model, model, "", age, usage, total, when);
+        self.breakdown(1, place, &place_label, place_detail, age, usage, total, when);
+        let fallback: String = session.chars().take(12).collect();
+        let label = if session_label.is_empty() { fallback.as_str() } else { session_label };
+        self.breakdown(2, session, label, place, age, usage, total, when);
+        if self.last_event.map(|t| when > t).unwrap_or(true) {
+            self.last_event = Some(when);
+        }
+        self.status = "ok".into();
+    }
+
+    fn ranking(&self, kind: usize, limit: usize) -> Vec<Value> {
+        let mut entries: Vec<&Entry> = self.breakdowns[kind].values().collect();
+        entries.sort_by(|a, b| b.periods[2].total.cmp(&a.periods[2].total));
+        entries.into_iter().take(limit)
+            .map(|e| e.to_json(self.buckets[2].total)).collect()
+    }
+
+    fn to_json(&self) -> Value {
+        json!({
+            "id": self.id, "name": self.name, "source": self.source,
+            "status": self.status, "note": self.note, "plan": self.plan,
+            "rate_limits": self.rate_limits,
+            "last_event": self.last_event.map(format_local),
+            "periods": periods_json(&self.buckets),
+            "models": self.ranking(0, 10),
+            "places": self.ranking(1, 10),
+            "sessions": self.ranking(2, 10),
+        })
+    }
+}
+
+// ----------------------------------------------------------- file cache ---
+struct FileCache {
+    enabled: bool,
+    path: PathBuf,
+    data: Map<String, Value>,
+    dirty: bool,
+}
+
+impl FileCache {
+    fn new(enabled: bool) -> FileCache {
+        let path = cache_dir().join("local-files.json");
+        let mut data = Map::new();
+        if enabled {
+            if let Ok(text) = std::fs::read_to_string(&path) {
+                if let Ok(v) = serde_json::from_str::<Value>(&text) {
+                    if v.get("version").and_then(|x| x.as_u64()) == Some(CACHE_VERSION) {
+                        if let Some(files) = v.get("files").and_then(|x| x.as_object()) {
+                            data = files.clone();
+                        }
+                    }
+                }
+            }
+        }
+        FileCache { enabled, path, data, dirty: false }
+    }
+
+    fn get<F: FnOnce(&Path) -> Value>(&mut self, path: &Path, parser: F) -> Value {
+        let (mtime, size) = match std::fs::metadata(path) {
+            Ok(m) => (
+                m.modified().ok()
+                    .and_then(|t| t.duration_since(UNIX_EPOCH).ok())
+                    .map(|d| d.as_secs() as i64).unwrap_or(0),
+                m.len(),
+            ),
+            Err(_) => (0, 0),
+        };
+        let key = path.to_string_lossy().to_string();
+        if self.enabled {
+            if let Some(entry) = self.data.get(&key) {
+                if entry.get("mtime").and_then(|v| v.as_i64()) == Some(mtime)
+                    && entry.get("size").and_then(|v| v.as_u64()) == Some(size)
+                {
+                    if let Some(result) = entry.get("result") {
+                        return result.clone();
+                    }
+                }
+            }
+        }
+        let result = parser(path);
+        if self.enabled {
+            self.data.insert(key, json!({"mtime": mtime, "size": size, "result": result}));
+            self.dirty = true;
+        }
+        result
+    }
+
+    fn save(&mut self, keep: &HashSet<String>) {
+        if !self.enabled || !self.dirty {
+            return;
+        }
+        self.data.retain(|k, _| keep.contains(k));
+        if let Some(parent) = self.path.parent() {
+            let _ = std::fs::create_dir_all(parent);
+        }
+        let payload = json!({"version": CACHE_VERSION, "files": self.data});
+        let tmp = self.path.with_extension("tmp");
+        if std::fs::write(&tmp, payload.to_string()).is_ok() {
+            let _ = std::fs::rename(&tmp, &self.path);
+        }
+    }
+}
+
+fn walk_recent(root: &Path, days: i64, filter: &dyn Fn(&Path) -> bool) -> Vec<PathBuf> {
+    let mut out = Vec::new();
+    let cutoff = now_epoch() - days * 86_400;
+    let mut stack = vec![root.to_path_buf()];
+    while let Some(dir) = stack.pop() {
+        let entries = match std::fs::read_dir(&dir) {
+            Ok(e) => e,
+            Err(_) => continue,
+        };
+        for entry in entries.flatten() {
+            let path = entry.path();
+            let is_dir = entry
+                .file_type()
+                .map(|ft| ft.is_dir())
+                .unwrap_or(false);
+            if is_dir {
+                stack.push(path);
+            } else if filter(&path) {
+                let recent = std::fs::metadata(&path)
+                    .and_then(|m| m.modified()).ok()
+                    .and_then(|t| t.duration_since(UNIX_EPOCH).ok())
+                    .map(|d| d.as_secs() as i64 >= cutoff)
+                    .unwrap_or(false);
+                if recent {
+                    out.push(path);
+                }
+            }
+        }
+    }
+    out.sort();
+    out
+}
+
+fn make_event(when: Option<i64>, usage: &Usage, model: &str, place: &str,
+              session: &str, session_label: &str) -> Value {
+    json!({
+        "ts": when, "usage": usage.to_json(), "model": model,
+        "place": place, "session": session, "session_label": session_label,
+    })
+}
+
+fn replay(provider: &mut Provider, result: &Value) {
+    if let Some(events) = result.get("events").and_then(|v| v.as_array()) {
+        for item in events {
+            let usage = Usage::from_json(item.get("usage").unwrap_or(&Value::Null));
+            provider.add(
+                item.get("ts").and_then(|v| v.as_i64()),
+                &usage,
+                &str_field(item, "model"),
+                &str_field(item, "place"),
+                &str_field(item, "session"),
+                &str_field(item, "session_label"),
+            );
+        }
+    }
+    let plan = str_field(result, "plan");
+    if !plan.is_empty() {
+        provider.plan = plan;
+    }
+}
+
+// ------------------------------------------------------------- Codex ------
+fn usage_from_codex(raw: &Value) -> Usage {
+    Usage {
+        input: num(raw.get("input_tokens")),
+        cached: num(raw.get("cached_input_tokens")),
+        output: num(raw.get("output_tokens")),
+        reasoning: num(raw.get("reasoning_output_tokens")),
+        total: num(raw.get("total_tokens")),
+        requests: 1,
+        cost_usd: 0.0,
+    }
+}
+
+fn parse_codex_file(path: &Path) -> Value {
+    let mut records: Vec<Value> = Vec::new();
+    let mut snapshots: Vec<(Option<i64>, String, String, String, Value)> = Vec::new();
+    let mut rate_limits: Vec<Value> = Vec::new();
+    let mut plan = String::new();
+    let mut model = String::new();
+    let mut cwd = String::new();
+    let mut session_id = String::new();
+    let mut seen: HashSet<String> = HashSet::new();
+    let file = match std::fs::File::open(path) {
+        Ok(f) => f,
+        Err(_) => return json!({"events": [], "rate_limits": [], "plan": ""}),
+    };
+    for line in BufReader::new(file).lines() {
+        let line = match line {
+            Ok(l) => l,
+            Err(_) => continue,
+        };
+        if !(line.contains("token_count")
+            || line.contains("token_usage_record")
+            || line.contains("turn_context")
+            || line.contains("session_meta"))
+        {
+            continue;
+        }
+        let row: Value = match serde_json::from_str(&line) {
+            Ok(v) => v,
+            Err(_) => continue,
+        };
+        let payload = row.get("payload").cloned().unwrap_or(Value::Null);
+        let when = row.get("timestamp").and_then(parse_ts);
+        match str_field(&row, "type").as_str() {
+            "session_meta" => {
+                let c = str_field(&payload, "cwd");
+                if !c.is_empty() {
+                    cwd = c;
+                }
+                let id = str_field(&payload, "id");
+                let sid = str_field(&payload, "session_id");
+                if !id.is_empty() {
+                    session_id = id;
+                } else if !sid.is_empty() {
+                    session_id = sid;
+                }
+            }
+            "turn_context" => {
+                let m = str_field(&payload, "model");
+                if !m.is_empty() {
+                    model = m;
+                }
+                let c = str_field(&payload, "cwd");
+                if !c.is_empty() {
+                    cwd = c;
+                }
+            }
+            "token_usage_record" => {
+                let raw = payload.get("usage").cloned().unwrap_or_else(|| payload.clone());
+                let response_id = str_field(&payload, "response_id");
+                if !response_id.is_empty() && !seen.insert(response_id) {
+                    continue;
+                }
+                let m = str_field(&payload, "model");
+                let m = if m.is_empty() { model.clone() } else { m };
+                records.push(make_event(
+                    when,
+                    &usage_from_codex(&raw),
+                    &m,
+                    &cwd,
+                    &session_id,
+                    "",
+                ));
+            }
+            _ => {
+                if str_field(&payload, "type") == "token_count" {
+                    if let Some(limits) = payload.get("rate_limits") {
+                        if limits.is_object() {
+                            let p = str_field(limits, "plan_type");
+                            if !p.is_empty() {
+                                plan = p;
+                            }
+                            rate_limits.push(json!({"ts": when, "limits": limits}));
+                        }
+                    }
+                    if let Some(total) = payload
+                        .get("info")
+                        .and_then(|i| i.get("total_token_usage"))
+                    {
+                        snapshots.push((
+                            when,
+                            model.clone(),
+                            cwd.clone(),
+                            session_id.clone(),
+                            total.clone(),
+                        ));
+                    }
+                }
+            }
+        }
+    }
+    let events = if !records.is_empty() {
+        records
+    } else {
+        // Cumulative snapshots: attribute deltas, never sum snapshots.
+        let mut events = Vec::new();
+        let mut previous: Option<Value> = None;
+        for (when, model, place, session, usage_raw) in snapshots {
+            let current = usage_from_codex(&usage_raw);
+            let delta = match &previous {
+                None => current.clone(),
+                Some(prev) => {
+                    let p = usage_from_codex(prev);
+                    if current.total < p.total {
+                        current.clone()
+                    } else {
+                        Usage {
+                            input: current.input.saturating_sub(p.input),
+                            cached: current.cached.saturating_sub(p.cached),
+                            output: current.output.saturating_sub(p.output),
+                            reasoning: current.reasoning.saturating_sub(p.reasoning),
+                            total: current.total - p.total,
+                            requests: 1,
+                            cost_usd: 0.0,
+                        }
+                    }
+                }
+            };
+            previous = Some(usage_raw);
+            events.push(make_event(when, &delta, &model, &place, &session, ""));
+        }
+        events
+    };
+    json!({"events": events, "rate_limits": rate_limits, "plan": plan})
+}
+
+fn collect_codex(cache: &mut FileCache, keep: &mut HashSet<String>) -> Provider {
+    let mut provider = Provider::new("codex", "Codex", "本機 Codex CLI 紀錄");
+    let codex_home = std::env::var("CODEX_HOME")
+        .map(PathBuf::from)
+        .unwrap_or_else(|_| home_dir().join(".codex"));
+    let filter = |p: &Path| {
+        p.file_name()
+            .map(|n| {
+                let n = n.to_string_lossy();
+                n.starts_with("rollout-") && n.ends_with(".jsonl")
+            })
+            .unwrap_or(false)
+    };
+    let mut files = walk_recent(&codex_home.join("sessions"), 35, &filter);
+    files.extend(walk_recent(&codex_home.join("archived_sessions"), 35, &filter));
+    let mut latest: Option<Value> = None;
+    for path in files {
+        keep.insert(path.to_string_lossy().to_string());
+        let result = cache.get(&path, parse_codex_file);
+        replay(&mut provider, &result);
+        if let Some(limits) = result.get("rate_limits").and_then(|v| v.as_array()) {
+            for item in limits {
+                let ts = item.get("ts").and_then(|v| v.as_i64()).unwrap_or(0);
+                let best = latest
+                    .as_ref()
+                    .and_then(|l| l.get("ts"))
+                    .and_then(|v| v.as_i64())
+                    .unwrap_or(i64::MIN);
+                if ts >= best {
+                    latest = Some(item.clone());
+                }
+            }
+        }
+    }
+    if let Some(item) = latest {
+        if let Some(limits) = item.get("limits") {
+            for (key, fallback) in [("primary", "5 小時"), ("secondary", "每週")] {
+                if let Some(window) = limits.get(key) {
+                    if !window.is_object() {
+                        continue;
+                    }
+                    let minutes = num(window.get("window_minutes"));
+                    let label = if minutes > 0 && minutes <= 360 {
+                        format!("{} 小時", (minutes as f64 / 60.0).round() as u64)
+                    } else if minutes > 0 {
+                        format!("{} 天", (minutes as f64 / 1440.0).round() as u64)
+                    } else {
+                        fallback.to_string()
+                    };
+                    provider.rate_limits.push(json!({
+                        "label": label,
+                        "used_percent": window.get("used_percent")
+                            .and_then(|v| v.as_f64()).unwrap_or(0.0),
+                        "window_minutes": minutes,
+                        "resets_at": window.get("resets_at")
+                            .and_then(parse_ts).map(format_local),
+                    }));
+                }
+            }
+            if provider.plan.is_empty() {
+                provider.plan = str_field(limits, "plan_type");
+            }
+        }
+    }
+    if provider.status != "ok" {
+        provider.note = "近 30 天沒有 Codex CLI session 紀錄".into();
+    }
+    provider
+}
+
+// -------------------------------------------------------- Claude Code -----
+fn parse_claude_file(path: &Path) -> Value {
+    let mut events = Vec::new();
+    let mut seen: HashSet<String> = HashSet::new();
+    let file = match std::fs::File::open(path) {
+        Ok(f) => f,
+        Err(_) => return json!({"events": [], "rate_limits": [], "plan": ""}),
+    };
+    for line in BufReader::new(file).lines() {
+        let line = match line {
+            Ok(l) => l,
+            Err(_) => continue,
+        };
+        if !line.contains("\"usage\"") {
+            continue;
+        }
+        let row: Value = match serde_json::from_str(&line) {
+            Ok(v) => v,
+            Err(_) => continue,
+        };
+        let message = match row.get("message") {
+            Some(m) => m.clone(),
+            None => continue,
+        };
+        let usage_raw = match message.get("usage") {
+            Some(u) if u.is_object() => u.clone(),
+            _ => continue,
+        };
+        let dedup = format!(
+            "{}:{}",
+            str_field(&message, "id"),
+            str_field(&row, "requestId")
+        );
+        if dedup != ":" && !seen.insert(dedup) {
+            continue;
+        }
+        let cache_read = num(usage_raw.get("cache_read_input_tokens"));
+        let cache_write = num(usage_raw.get("cache_creation_input_tokens"));
+        let input = num(usage_raw.get("input_tokens")) + cache_read + cache_write;
+        let output = num(usage_raw.get("output_tokens"));
+        let usage = Usage {
+            input,
+            cached: cache_read,
+            output,
+            reasoning: 0,
+            total: input + output,
+            requests: 1,
+            cost_usd: 0.0,
+        };
+        events.push(make_event(
+            row.get("timestamp").and_then(parse_ts),
+            &usage,
+            &str_field(&message, "model"),
+            &str_field(&row, "cwd"),
+            &str_field(&row, "sessionId"),
+            "",
+        ));
+    }
+    json!({"events": events, "rate_limits": [], "plan": ""})
+}
+
+fn collect_claude(cache: &mut FileCache, keep: &mut HashSet<String>) -> Provider {
+    let mut provider = Provider::new("claude", "Claude Code", "本機 Claude Code 紀錄");
+    let root = std::env::var("CLAUDE_CONFIG_DIR")
+        .map(PathBuf::from)
+        .unwrap_or_else(|_| home_dir().join(".claude"));
+    let files = walk_recent(&root.join("projects"), 35, &|p: &Path| {
+        p.extension().map(|e| e == "jsonl").unwrap_or(false)
+    });
+    for path in files {
+        keep.insert(path.to_string_lossy().to_string());
+        let result = cache.get(&path, parse_claude_file);
+        replay(&mut provider, &result);
+    }
+    if provider.status != "ok" {
+        provider.note = "近 30 天沒有 Claude Code 紀錄".into();
+    }
+    provider
+}
+
+// ------------------------------------------------------------ Gemini ------
+fn parse_gemini_file(path: &Path, project_map: &HashMap<String, String>) -> Value {
+    let mut events = Vec::new();
+    let text = match std::fs::read_to_string(path) {
+        Ok(t) => t,
+        Err(_) => return json!({"events": [], "rate_limits": [], "plan": ""}),
+    };
+    let data: Value = match serde_json::from_str(&text) {
+        Ok(v) => v,
+        Err(_) => return json!({"events": [], "rate_limits": [], "plan": ""}),
+    };
+    let project_name = if path.parent().and_then(|p| p.file_name())
+        .map(|n| n == "chats").unwrap_or(false)
+    {
+        path.parent().and_then(|p| p.parent())
+            .and_then(|p| p.file_name())
+            .map(|n| n.to_string_lossy().to_string())
+            .unwrap_or_default()
+    } else {
+        path.parent().and_then(|p| p.file_name())
+            .map(|n| n.to_string_lossy().to_string())
+            .unwrap_or_default()
+    };
+    let place = project_map
+        .get(&project_name)
+        .cloned()
+        .unwrap_or(project_name);
+    let session_id = {
+        let sid = str_field(&data, "sessionId");
+        if sid.is_empty() {
+            path.file_stem().map(|s| s.to_string_lossy().to_string())
+                .unwrap_or_default()
+        } else {
+            sid
+        }
+    };
+    if let Some(messages) = data.get("messages").and_then(|v| v.as_array()) {
+        for message in messages {
+            let when = message.get("timestamp").and_then(parse_ts);
+            let model = str_field(message, "model");
+            if let Some(tokens) = message.get("tokens") {
+                if tokens.is_object() {
+                    let input = num(tokens.get("input"));
+                    let output = num(tokens.get("output"));
+                    let total = num(tokens.get("total"));
+                    let usage = Usage {
+                        input,
+                        cached: num(tokens.get("cached")),
+                        output,
+                        reasoning: num(tokens.get("thoughts")),
+                        total: if total > 0 { total } else { input + output },
+                        requests: 1,
+                        cost_usd: 0.0,
+                    };
+                    events.push(make_event(when, &usage, &model, &place, &session_id, ""));
+                    continue;
+                }
+            }
+            if let Some(meta) = message.get("usageMetadata") {
+                if meta.is_object() {
+                    let usage = Usage {
+                        input: num(meta.get("promptTokenCount")),
+                        cached: num(meta.get("cachedContentTokenCount")),
+                        output: num(meta.get("candidatesTokenCount")),
+                        reasoning: num(meta.get("thoughtsTokenCount")),
+                        total: num(meta.get("totalTokenCount")),
+                        requests: 1,
+                        cost_usd: 0.0,
+                    };
+                    events.push(make_event(when, &usage, &model, &place, &session_id, ""));
+                }
+            }
+        }
+    }
+    json!({"events": events, "rate_limits": [], "plan": ""})
+}
+
+fn collect_gemini(
+    cache: &mut FileCache,
+    keep: &mut HashSet<String>,
+    config: &Map<String, Value>,
+) -> Provider {
+    let mut provider = Provider::new("gemini", "Gemini", "本機 Gemini CLI 紀錄");
+    let root = home_dir().join(".gemini");
+    let files: Vec<PathBuf> = walk_recent(&root.join("tmp"), 35, &|p: &Path| {
+        p.extension().map(|e| e == "json").unwrap_or(false)
+    })
+    .into_iter()
+    .filter(|p| {
+        p.components().any(|c| c.as_os_str() == "chats")
+            || p.file_name()
+                .map(|n| n.to_string_lossy().starts_with("session"))
+                .unwrap_or(false)
+    })
+    .collect();
+    let mut project_map: HashMap<String, String> = HashMap::new();
+    if let Ok(text) = std::fs::read_to_string(root.join("projects.json")) {
+        if let Ok(v) = serde_json::from_str::<Value>(&text) {
+            let mapping = v.get("projects").cloned().unwrap_or(v);
+            if let Some(obj) = mapping.as_object() {
+                for (path, name) in obj {
+                    if let Some(name) = name.as_str() {
+                        project_map.insert(name.to_string(), path.clone());
+                    }
+                }
+            }
+        }
+    }
+    for path in files {
+        keep.insert(path.to_string_lossy().to_string());
+        let map = project_map.clone();
+        let result = cache.get(&path, move |p| parse_gemini_file(p, &map));
+        replay(&mut provider, &result);
+    }
+    let has_key = !cfg_value(config, "gemini_api_key", &["GEMINI_API_KEY", "GOOGLE_API_KEY"]).is_empty();
+    if provider.status != "ok" {
+        provider.note = if has_key {
+            "Gemini API 沒有以 API key 查詢用量的端點；此處只統計 Gemini CLI 本機紀錄".into()
+        } else {
+            "近 30 天沒有 Gemini CLI 紀錄".into()
+        };
+    } else if has_key {
+        provider.note = "只含 Gemini CLI 本機紀錄（API 無用量查詢端點）".into();
+    }
+    provider
+}
+
+// ---------------------------------------------------------- OpenCode ------
+fn opencode_usage(message: &Value) -> Option<Usage> {
+    let tokens = message.get("tokens")?;
+    if !tokens.is_object() {
+        return None;
+    }
+    let cache = tokens.get("cache").cloned().unwrap_or(Value::Null);
+    let input = num(tokens.get("input"))
+        + num(cache.get("read"))
+        + num(cache.get("write"));
+    let output = num(tokens.get("output")) + num(tokens.get("reasoning"));
+    Some(Usage {
+        input,
+        cached: num(cache.get("read")),
+        output,
+        reasoning: num(tokens.get("reasoning")),
+        total: input + output,
+        requests: 1,
+        cost_usd: message.get("cost").and_then(|v| v.as_f64()).unwrap_or(0.0),
+    })
+}
+
+fn opencode_label(message: &Value) -> String {
+    let provider = str_field(message, "providerID");
+    let model = str_field(message, "modelID");
+    match (provider.is_empty(), model.is_empty()) {
+        (false, false) => format!("{provider}/{model}"),
+        (false, true) => provider,
+        (true, false) => model,
+        (true, true) => String::new(),
+    }
+}
+
+fn sqlite_json(db: &Path, query: &str) -> Option<Vec<Value>> {
+    let out = Command::new("sqlite3")
+        .args(["-readonly", "-json"])
+        .arg(db)
+        .arg(query)
+        .output()
+        .ok()?;
+    if !out.status.success() {
+        return None;
+    }
+    let text = String::from_utf8_lossy(&out.stdout);
+    if text.trim().is_empty() {
+        return Some(Vec::new());
+    }
+    serde_json::from_str::<Vec<Value>>(&text).ok()
+}
+
+fn collect_opencode(cache: &mut FileCache, keep: &mut HashSet<String>) -> Provider {
+    let mut provider = Provider::new("opencode", "OpenCode", "本機 OpenCode 紀錄");
+    let base = match std::env::var("XDG_DATA_HOME") {
+        Ok(v) if !v.is_empty() => PathBuf::from(v),
+        _ => home_dir().join(".local").join("share"),
+    };
+    let root = base.join("opencode");
+    let db_path = root.join("opencode.db");
+    let mut used_db = false;
+    if db_path.is_file() {
+        let columns = |table: &str| -> HashSet<String> {
+            sqlite_json(&db_path, &format!("PRAGMA table_info({table});"))
+                .map(|rows| {
+                    rows.iter()
+                        .filter_map(|r| r.get("name").and_then(|v| v.as_str()))
+                        .map(|s| s.to_string())
+                        .collect()
+                })
+                .unwrap_or_default()
+        };
+        let msg_cols = columns("message");
+        if msg_cols.contains("data") {
+            let ses_cols = columns("session");
+            let proj_cols = columns("project");
+            let mut place_expr = "''".to_string();
+            let mut title_expr = "''".to_string();
+            let mut join = String::new();
+            if msg_cols.contains("session_id") && !ses_cols.is_empty() {
+                join.push_str("LEFT JOIN session s ON s.id = m.session_id ");
+                if ses_cols.contains("directory") {
+                    place_expr = "COALESCE(s.directory, '')".into();
+                }
+                if ses_cols.contains("title") {
+                    title_expr = "COALESCE(s.title, '')".into();
+                }
+                if ses_cols.contains("project_id") && proj_cols.contains("worktree") {
+                    join.push_str("LEFT JOIN project pr ON pr.id = s.project_id ");
+                    place_expr = if ses_cols.contains("directory") {
+                        "COALESCE(NULLIF(s.directory, ''), pr.worktree, '')".into()
+                    } else {
+                        "COALESCE(pr.worktree, '')".into()
+                    };
+                }
+            }
+            let cutoff_ms = (now_epoch() - 35 * 86_400) * 1000;
+            let query = format!(
+                "SELECT m.data AS data, {place_expr} AS place, {title_expr} AS title \
+                 FROM message m {join}WHERE m.time_created >= {cutoff_ms};"
+            );
+            if let Some(rows) = sqlite_json(&db_path, &query) {
+                for row in &rows {
+                    let raw = str_field(row, "data");
+                    let message: Value = match serde_json::from_str(&raw) {
+                        Ok(v) => v,
+                        Err(_) => continue,
+                    };
+                    if let Some(usage) = opencode_usage(&message) {
+                        let when = message
+                            .get("time")
+                            .and_then(|t| t.get("created"))
+                            .and_then(parse_ts);
+                        let title: String = str_field(row, "title").chars().take(60).collect();
+                        provider.add(
+                            when,
+                            &usage,
+                            &opencode_label(&message),
+                            &str_field(row, "place"),
+                            &str_field(&message, "sessionID"),
+                            &title,
+                        );
+                    }
+                }
+                used_db = true;
+            }
+        }
+    }
+    if !used_db {
+        let mut session_map: HashMap<String, (String, String)> = HashMap::new();
+        for ses_path in walk_recent(&root.join("storage").join("session"), 365, &|p: &Path| {
+            p.extension().map(|e| e == "json").unwrap_or(false)
+        }) {
+            if let Ok(text) = std::fs::read_to_string(&ses_path) {
+                if let Ok(ses) = serde_json::from_str::<Value>(&text) {
+                    let id = str_field(&ses, "id");
+                    if !id.is_empty() {
+                        session_map.insert(
+                            id,
+                            (
+                                str_field(&ses, "directory"),
+                                str_field(&ses, "title").chars().take(60).collect(),
+                            ),
+                        );
+                    }
+                }
+            }
+        }
+        let files = walk_recent(
+            &root.join("storage").join("message"),
+            35,
+            &|p: &Path| p.extension().map(|e| e == "json").unwrap_or(false),
+        );
+        for path in files {
+            keep.insert(path.to_string_lossy().to_string());
+            let map = session_map.clone();
+            let result = cache.get(&path, move |p: &Path| {
+                let empty = json!({"events": [], "rate_limits": [], "plan": ""});
+                let text = match std::fs::read_to_string(p) {
+                    Ok(t) => t,
+                    Err(_) => return empty,
+                };
+                let message: Value = match serde_json::from_str(&text) {
+                    Ok(v) => v,
+                    Err(_) => return empty,
+                };
+                match opencode_usage(&message) {
+                    Some(usage) => {
+                        let when = message
+                            .get("time")
+                            .and_then(|t| t.get("created"))
+                            .and_then(parse_ts);
+                        let sid = str_field(&message, "sessionID");
+                        let (place, title) = map
+                            .get(&sid)
+                            .cloned()
+                            .unwrap_or_default();
+                        json!({
+                            "events": [make_event(
+                                when, &usage, &opencode_label(&message),
+                                &place, &sid, &title)],
+                            "rate_limits": [], "plan": "",
+                        })
+                    }
+                    None => empty,
+                }
+            });
+            replay(&mut provider, &result);
+        }
+    }
+    if provider.status != "ok" {
+        provider.note = "近 30 天沒有 OpenCode 紀錄".into();
+    }
+    provider
+}
+
+// ------------------------------------------------------- remote APIs ------
+fn curl_json(url: &str, headers: &[String]) -> Result<Value, String> {
+    // Headers (with keys) go through stdin config, never argv.
+    let mut config = format!("url = \"{}\"\nsilent\nmax-time = 8\n", url.replace('"', ""));
+    for header in headers {
+        config.push_str(&format!(
+            "header = \"{}\"\n",
+            header.replace('\\', "\\\\").replace('"', "\\\"")
+        ));
+    }
+    config.push_str("write-out = \"\\n%{http_code}\"\n");
+    let mut child = Command::new("curl")
+        .args(["-K", "-"])
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null())
+        .spawn()
+        .map_err(|_| "curl unavailable".to_string())?;
+    if let Some(mut stdin) = child.stdin.take() {
+        let _ = stdin.write_all(config.as_bytes());
+        // drop closes stdin so curl stops waiting for more config
+    }
+    let mut stdout = String::new();
+    if let Some(mut out) = child.stdout.take() {
+        let _ = out.read_to_string(&mut stdout);
+    }
+    let _ = child.wait();
+    let (body, code) = match stdout.rfind('\n') {
+        Some(idx) => (&stdout[..idx], stdout[idx + 1..].trim()),
+        None => (stdout.as_str(), ""),
+    };
+    if code != "200" {
+        return Err(format!("HTTP {code}"));
+    }
+    serde_json::from_str(body).map_err(|_| "invalid JSON".to_string())
+}
+
+fn api_cache<F: FnOnce() -> Result<Value, String>>(
+    name: &str,
+    refresh: bool,
+    fetch: F,
+) -> Result<Value, String> {
+    let path = cache_dir().join(format!("{name}-api.json"));
+    if !refresh {
+        if let Ok(text) = std::fs::read_to_string(&path) {
+            if let Ok(v) = serde_json::from_str::<Value>(&text) {
+                let fetched = v.get("fetched_at").and_then(|x| x.as_i64()).unwrap_or(0);
+                if now_epoch() - fetched < 600 {
+                    if let Some(data) = v.get("data") {
+                        return Ok(data.clone());
+                    }
+                }
+            }
+        }
+    }
+    let data = fetch()?;
+    let _ = std::fs::create_dir_all(cache_dir());
+    let payload = json!({"fetched_at": now_epoch(), "data": data});
+    let _ = std::fs::write(&path, payload.to_string());
+    Ok(data)
+}
+
+fn start_of_window_epoch() -> i64 {
+    // local midnight 30 days ago
+    let today = local_days(now_epoch());
+    (today - 30) * 86_400 - local_offset()
+}
+
+fn collect_openai_api(config: &Map<String, Value>, refresh: bool) -> Provider {
+    let mut provider = Provider::new(
+        "openai-api",
+        "GPT / OpenAI API",
+        "OpenAI Organization Usage API",
+    );
+    let key = cfg_value(config, "openai_admin_key", &["OPENAI_ADMIN_KEY"]);
+    if key.is_empty() {
+        provider.status = "not_configured".into();
+        provider.note = "未設定 OpenAI Admin key（sk-admin-…）；一般 API key 無法查詢用量".into();
+        return provider;
+    }
+    let start = start_of_window_epoch();
+    let headers = vec![format!("Authorization: Bearer {key}")];
+    let data = api_cache("openai", refresh, || {
+        let usage_url = format!(
+            "https://api.openai.com/v1/organization/usage/completions\
+             ?start_time={start}&bucket_width=1d&limit=31&group_by=model"
+        );
+        let costs_url = format!(
+            "https://api.openai.com/v1/organization/costs\
+             ?start_time={start}&bucket_width=1d&limit=31"
+        );
+        let usage = curl_json(&usage_url, &headers)?;
+        let costs = curl_json(&costs_url, &headers)?;
+        Ok(json!({"usage": usage, "costs": costs}))
+    });
+    let data = match data {
+        Ok(d) => d,
+        Err(e) => {
+            provider.status = "error".into();
+            provider.note = format!("OpenAI Usage API 查詢失敗（{e}）");
+            return provider;
+        }
+    };
+    if let Some(buckets) = data
+        .get("usage")
+        .and_then(|u| u.get("data"))
+        .and_then(|d| d.as_array())
+    {
+        for bucket in buckets {
+            let when = bucket.get("start_time").and_then(parse_ts);
+            if let Some(results) = bucket.get("results").and_then(|r| r.as_array()) {
+                for result in results {
+                    let input = num(result.get("input_tokens"));
+                    let output = num(result.get("output_tokens"));
+                    let usage = Usage {
+                        input,
+                        cached: num(result.get("input_cached_tokens")),
+                        output,
+                        reasoning: 0,
+                        total: input + output,
+                        requests: num(result.get("num_model_requests")),
+                        cost_usd: 0.0,
+                    };
+                    provider.add(when, &usage, &str_field(result, "model"), "", "", "");
+                }
+            }
+        }
+    }
+    if let Some(buckets) = data
+        .get("costs")
+        .and_then(|u| u.get("data"))
+        .and_then(|d| d.as_array())
+    {
+        for bucket in buckets {
+            let when = bucket.get("start_time").and_then(parse_ts);
+            if let Some(results) = bucket.get("results").and_then(|r| r.as_array()) {
+                for result in results {
+                    let amount = result
+                        .get("amount")
+                        .and_then(|a| a.get("value"))
+                        .and_then(|v| v.as_f64())
+                        .unwrap_or(0.0);
+                    if amount != 0.0 {
+                        let usage = Usage { cost_usd: amount, ..Default::default() };
+                        provider.add(when, &usage, "", "", "", "");
+                    }
+                }
+            }
+        }
+    }
+    if provider.status != "ok" {
+        provider.note = "近 30 天 API 無用量".into();
+    }
+    provider
+}
+
+fn collect_anthropic_api(config: &Map<String, Value>, refresh: bool) -> Provider {
+    let mut provider = Provider::new(
+        "anthropic-api",
+        "Claude API",
+        "Anthropic Usage Report API",
+    );
+    let key = cfg_value(config, "anthropic_admin_key", &["ANTHROPIC_ADMIN_KEY"]);
+    if key.is_empty() {
+        provider.status = "not_configured".into();
+        provider.note = "未設定 Anthropic Admin key".into();
+        return provider;
+    }
+    let start = start_of_window_epoch();
+    let (y, m, d) = civil_from_days(start.div_euclid(86_400));
+    let starting_at = format!("{y:04}-{m:02}-{d:02}T00:00:00Z");
+    let headers = vec![
+        format!("x-api-key: {key}"),
+        "anthropic-version: 2023-06-01".to_string(),
+    ];
+    let data = api_cache("anthropic", refresh, || {
+        let url = format!(
+            "https://api.anthropic.com/v1/organizations/usage_report/messages\
+             ?starting_at={starting_at}&bucket_width=1d&group_by%5B%5D=model"
+        );
+        curl_json(&url, &headers)
+    });
+    let data = match data {
+        Ok(d) => d,
+        Err(e) => {
+            provider.status = "error".into();
+            provider.note = format!("Anthropic Usage API 查詢失敗（{e}）");
+            return provider;
+        }
+    };
+    if let Some(buckets) = data.get("data").and_then(|d| d.as_array()) {
+        for bucket in buckets {
+            let when = bucket.get("starting_at").and_then(parse_ts);
+            if let Some(results) = bucket.get("results").and_then(|r| r.as_array()) {
+                for result in results {
+                    let write: u64 = result
+                        .get("cache_creation")
+                        .and_then(|c| c.as_object())
+                        .map(|obj| obj.values().map(|v| num(Some(v))).sum())
+                        .unwrap_or(0);
+                    let input = num(result.get("uncached_input_tokens"))
+                        + num(result.get("cache_read_input_tokens"))
+                        + write;
+                    let output = num(result.get("output_tokens"));
+                    let usage = Usage {
+                        input,
+                        cached: num(result.get("cache_read_input_tokens")),
+                        output,
+                        reasoning: 0,
+                        total: input + output,
+                        requests: 1,
+                        cost_usd: 0.0,
+                    };
+                    provider.add(when, &usage, &str_field(result, "model"), "", "", "");
+                }
+            }
+        }
+    }
+    if provider.status != "ok" {
+        provider.note = "近 30 天 API 無用量".into();
+    }
+    provider
+}
+
+// ------------------------------------------------------------ collect -----
+fn global_ranking(providers: &[Provider], kind: usize, grand_30d: u64) -> Vec<Value> {
+    let mut merged: BTreeMap<String, Entry> = BTreeMap::new();
+    for provider in providers {
+        for entry in provider.breakdowns[kind].values() {
+            let key = if kind == 1 {
+                if entry.detail.is_empty() {
+                    entry.label.clone()
+                } else {
+                    entry.detail.clone()
+                }
+            } else {
+                format!("{}:{}", provider.id, entry.key)
+            };
+            let item = merged.entry(key.clone()).or_insert_with(|| Entry {
+                key: key.clone(),
+                label: entry.label.clone(),
+                detail: entry.detail.clone(),
+                provider: provider.name.clone(),
+                provider_id: provider.id.clone(),
+                periods: Default::default(),
+                last_event: entry.last_event,
+            });
+            if kind == 1 && !item.provider.contains(&provider.name) {
+                item.provider = format!("{} + {}", item.provider, provider.name);
+            }
+            for i in 0..3 {
+                item.periods[i].add_bucket(&entry.periods[i]);
+            }
+            if entry.last_event > item.last_event {
+                item.last_event = entry.last_event;
+            }
+        }
+    }
+    let mut entries: Vec<Entry> = merged.into_values().collect();
+    entries.sort_by(|a, b| b.periods[2].total.cmp(&a.periods[2].total));
+    entries
+        .into_iter()
+        .take(10)
+        .map(|e| e.to_json(grand_30d))
+        .collect()
+}
+
+fn collect(refresh: bool, use_api: bool, use_cache: bool) -> Value {
+    let config = load_config();
+    let mut cache = FileCache::new(use_cache);
+    let mut keep: HashSet<String> = HashSet::new();
+    let mut providers = vec![
+        collect_codex(&mut cache, &mut keep),
+        collect_gemini(&mut cache, &mut keep, &config),
+        collect_claude(&mut cache, &mut keep),
+        collect_opencode(&mut cache, &mut keep),
+    ];
+    if use_api {
+        providers.push(collect_openai_api(&config, refresh));
+        providers.push(collect_anthropic_api(&config, refresh));
+    }
+    cache.save(&keep);
+    let mut totals: [Bucket; 3] = Default::default();
+    for provider in &providers {
+        for i in 0..3 {
+            totals[i].add_bucket(&provider.buckets[i]);
+        }
+    }
+    let grand = totals[2].total;
+    json!({
+        "version": VERSION,
+        "generated_at": format_local(now_epoch()),
+        "providers": providers.iter().map(|p| p.to_json()).collect::<Vec<_>>(),
+        "totals": periods_json(&totals),
+        "top_models": global_ranking(&providers, 0, grand),
+        "top_places": global_ranking(&providers, 1, grand),
+        "top_sessions": global_ranking(&providers, 2, grand),
+    })
+}
+
+// ---------------------------------------------------------------- text ----
+fn fmt_tokens(value: u64) -> String {
+    if value >= 1_000_000 {
+        format!("{:.2}M", value as f64 / 1_000_000.0)
+    } else if value >= 1_000 {
+        format!("{:.1}k", value as f64 / 1_000.0)
+    } else {
+        value.to_string()
+    }
+}
+
+fn bucket_total(report: &Value, period: &str) -> u64 {
+    report
+        .get("totals")
+        .and_then(|t| t.get(period))
+        .and_then(|b| b.get("total"))
+        .and_then(|v| v.as_u64())
+        .unwrap_or(0)
+}
+
+fn print_text(report: &Value) {
+    println!(
+        "TokenSteve  {}",
+        report.get("generated_at").and_then(|v| v.as_str()).unwrap_or("")
+    );
+    println!("{:<18}{:>10}{:>10}{:>10}  備註", "來源", "今天", "7 天", "30 天");
+    if let Some(providers) = report.get("providers").and_then(|v| v.as_array()) {
+        for provider in providers {
+            let total = |period: &str| {
+                provider
+                    .get("periods")
+                    .and_then(|p| p.get(period))
+                    .and_then(|b| b.get("total"))
+                    .and_then(|v| v.as_u64())
+                    .unwrap_or(0)
+            };
+            let mut extra = str_field(provider, "note");
+            if let Some(limits) = provider.get("rate_limits").and_then(|v| v.as_array()) {
+                if !limits.is_empty() {
+                    let text: Vec<String> = limits
+                        .iter()
+                        .map(|l| {
+                            format!(
+                                "{} {:.0}%",
+                                str_field(l, "label"),
+                                l.get("used_percent").and_then(|v| v.as_f64()).unwrap_or(0.0)
+                            )
+                        })
+                        .collect();
+                    extra = format!("{}  {}", text.join(" · "), extra).trim().to_string();
+                }
+            }
+            println!(
+                "{:<18}{:>10}{:>10}{:>10}  {}",
+                str_field(provider, "name"),
+                fmt_tokens(total("today")),
+                fmt_tokens(total("7d")),
+                fmt_tokens(total("30d")),
+                extra
+            );
+        }
+    }
+    println!(
+        "{:<18}{:>10}{:>10}{:>10}",
+        "合計",
+        fmt_tokens(bucket_total(report, "today")),
+        fmt_tokens(bucket_total(report, "7d")),
+        fmt_tokens(bucket_total(report, "30d"))
+    );
+    for (title, key) in [
+        ("燒最兇的模型（30 天）", "top_models"),
+        ("燒最兇的地方／專案（30 天）", "top_places"),
+        ("燒最兇的 session（30 天）", "top_sessions"),
+    ] {
+        if let Some(entries) = report.get(key).and_then(|v| v.as_array()) {
+            if entries.is_empty() {
+                continue;
+            }
+            println!("\n{title}");
+            for entry in entries.iter().take(5) {
+                let total = |period: &str| {
+                    entry
+                        .get("periods")
+                        .and_then(|p| p.get(period))
+                        .and_then(|b| b.get("total"))
+                        .and_then(|v| v.as_u64())
+                        .unwrap_or(0)
+                };
+                let detail = str_field(entry, "detail");
+                let label = str_field(entry, "label");
+                println!(
+                    "  {:<36} [{}] 今天 {} · 30 天 {} ({:.1}%){}",
+                    label,
+                    str_field(entry, "provider"),
+                    fmt_tokens(total("today")),
+                    fmt_tokens(total("30d")),
+                    entry
+                        .get("share_30d_percent")
+                        .and_then(|v| v.as_f64())
+                        .unwrap_or(0.0),
+                    if !detail.is_empty() && detail != label {
+                        format!("  {detail}")
+                    } else {
+                        String::new()
+                    }
+                );
+            }
+        }
+    }
+}
+
+fn init_config() -> i32 {
+    let path = config_dir().join("tokensteve").join("config.json");
+    if path.exists() {
+        println!("設定檔已存在，不覆寫：{}", path.display());
+        return 0;
+    }
+    if let Some(parent) = path.parent() {
+        let _ = std::fs::create_dir_all(parent);
+    }
+    let template = json!({
+        "_說明": "填入需要的 key 即可；留空的來源只統計本機 CLI 紀錄。此檔權限 0600，請勿分享。",
+        "openai_admin_key": "",
+        "anthropic_admin_key": "",
+        "gemini_api_key": "",
+        "github_token": "",
+        "_github_token說明": "私有更新通道的唯讀 token（fine-grained PAT，只給 tokensteve repo 的 Contents read）",
+    });
+    let text = serde_json::to_string_pretty(&template).unwrap_or_default();
+    if std::fs::write(&path, text + "\n").is_err() {
+        eprintln!("無法建立設定檔：{}", path.display());
+        return 1;
+    }
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let _ = std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o600));
+    }
+    println!("已建立：{}", path.display());
+    0
+}
+
+fn main() {
+    let args: Vec<String> = std::env::args().skip(1).collect();
+    let has = |flag: &str| args.iter().any(|a| a == flag);
+    if has("--help") || has("-h") {
+        println!(
+            "TokenSteve {VERSION} — 追蹤 Codex / Gemini / Claude / OpenCode / GPT API 的 token 用量\n\n\
+             用法：tokensteve [--json] [--refresh] [--no-api] [--no-cache] [--init-config] [--version]\n       \
+             tokensteve --check-update [--json]   檢查新版\n       \
+             tokensteve --self-update             下載並安裝新版（pkexec）"
+        );
+        return;
+    }
+    if has("--version") {
+        println!("{VERSION}");
+        return;
+    }
+    if has("--init-config") {
+        std::process::exit(init_config());
+    }
+    if has("--check-update") {
+        let info = check_update(&load_config());
+        if has("--json") {
+            println!("{}", info);
+        } else if info.get("update_available").and_then(|v| v.as_bool()) == Some(true) {
+            println!(
+                "有新版 {}（目前 {}）：{}",
+                str_field(&info, "latest"),
+                VERSION,
+                str_field(&info, "notes")
+            );
+        } else if let Some(error) = info.get("error").and_then(|v| v.as_str()) {
+            println!("檢查更新失敗（{error}），目前 {VERSION}");
+        } else {
+            println!("已是最新版 {VERSION}");
+        }
+        return;
+    }
+    if has("--self-update") {
+        std::process::exit(self_update(&load_config()));
+    }
+    let report = collect(has("--refresh"), !has("--no-api"), !has("--no-cache"));
+    if has("--json") {
+        println!("{}", report);
+    } else {
+        print_text(&report);
+    }
+}
+
+
+// ---------------------------------------------------------- self-update ---
+const DEFAULT_UPDATE_URL: &str =
+    "https://api.github.com/repos/NoahKuowithme/tokensteve/contents/update.json";
+
+fn update_headers(config: &Map<String, Value>) -> Vec<String> {
+    let token = cfg_value(config, "github_token", &["TOKENSTEVE_GITHUB_TOKEN"]);
+    if token.is_empty() {
+        Vec::new()
+    } else {
+        vec![
+            format!("Authorization: Bearer {token}"),
+            "Accept: application/vnd.github.raw+json".to_string(),
+        ]
+    }
+}
+
+fn version_tuple(v: &str) -> (u64, u64, u64) {
+    let mut parts = v.trim().trim_start_matches('v').split('.');
+    let mut next = || {
+        parts
+            .next()
+            .and_then(|p| p.parse::<u64>().ok())
+            .unwrap_or(0)
+    };
+    (next(), next(), next())
+}
+
+fn fetch_manifest(config: &Map<String, Value>) -> Result<Value, String> {
+    let url = {
+        let configured = cfg_value(config, "update_url", &["TOKENSTEVE_UPDATE_URL"]);
+        if configured.is_empty() {
+            DEFAULT_UPDATE_URL.to_string()
+        } else {
+            configured
+        }
+    };
+    curl_json(&url, &update_headers(config))
+}
+
+fn check_update(config: &Map<String, Value>) -> Value {
+    match fetch_manifest(config) {
+        Ok(manifest) => {
+            let latest = str_field(&manifest, "version");
+            json!({
+                "current": VERSION,
+                "latest": latest,
+                "update_available": version_tuple(&latest) > version_tuple(VERSION),
+                "deb_url": str_field(&manifest, "deb_url"),
+                "sha256": str_field(&manifest, "sha256"),
+                "notes": str_field(&manifest, "notes"),
+            })
+        }
+        Err(e) => json!({
+            "current": VERSION,
+            "latest": "",
+            "update_available": false,
+            "error": e,
+        }),
+    }
+}
+
+fn self_update(config: &Map<String, Value>) -> i32 {
+    let info = check_update(config);
+    if info.get("error").is_some() {
+        eprintln!(
+            "檢查更新失敗：{}",
+            info.get("error").and_then(|v| v.as_str()).unwrap_or("")
+        );
+        return 1;
+    }
+    if info.get("update_available").and_then(|v| v.as_bool()) != Some(true) {
+        println!("已是最新版 {VERSION}");
+        return 0;
+    }
+    let latest = str_field(&info, "latest");
+    let deb_url = str_field(&info, "deb_url");
+    let expected_sha = str_field(&info, "sha256").to_lowercase();
+    if deb_url.is_empty() {
+        eprintln!("更新資訊缺少 deb_url");
+        return 1;
+    }
+    let dest = std::env::temp_dir().join(format!("tokensteve_{latest}_amd64.deb"));
+    println!("下載 TokenSteve {latest} …");
+    let raw_dest = if deb_url.ends_with(".b64") {
+        dest.with_extension("deb.b64")
+    } else {
+        dest.clone()
+    };
+    let mut config_text = format!(
+        "url = \"{}\"\noutput = \"{}\"\nfail\nsilent\nshow-error\nlocation\nmax-time = 120\n",
+        deb_url.replace('"', ""),
+        raw_dest.display()
+    );
+    for header in update_headers(config) {
+        config_text.push_str(&format!(
+            "header = \"{}\"\n",
+            header.replace('\\', "\\\\").replace('"', "\\\"")
+        ));
+    }
+    let downloaded = Command::new("curl")
+        .args(["-K", "-"])
+        .stdin(Stdio::piped())
+        .stdout(Stdio::null())
+        .stderr(Stdio::inherit())
+        .spawn()
+        .and_then(|mut child| {
+            if let Some(mut stdin) = child.stdin.take() {
+                let _ = stdin.write_all(config_text.as_bytes());
+            }
+            child.wait()
+        })
+        .map(|s| s.success())
+        .unwrap_or(false);
+    if !downloaded {
+        eprintln!("下載失敗：{deb_url}");
+        return 1;
+    }
+    if raw_dest != dest {
+        let decoded = std::fs::File::create(&dest)
+            .ok()
+            .and_then(|out| {
+                Command::new("base64")
+                    .args(["-d"])
+                    .arg(&raw_dest)
+                    .stdout(out)
+                    .status()
+                    .ok()
+            })
+            .map(|s| s.success())
+            .unwrap_or(false);
+        if !decoded {
+            eprintln!("base64 解碼失敗");
+            return 1;
+        }
+    }
+    if !expected_sha.is_empty() {
+        let actual = Command::new("sha256sum")
+            .arg(&dest)
+            .output()
+            .ok()
+            .and_then(|o| String::from_utf8(o.stdout).ok())
+            .and_then(|s| s.split_whitespace().next().map(|x| x.to_lowercase()))
+            .unwrap_or_default();
+        if actual != expected_sha {
+            eprintln!("SHA-256 不符，取消安裝（預期 {expected_sha}，實際 {actual}）");
+            return 1;
+        }
+        println!("SHA-256 驗證通過");
+    }
+    if std::env::var("TOKENSTEVE_UPDATE_DRY_RUN").is_ok() {
+        println!("dry-run：已下載並驗證 {}，未安裝", dest.display());
+        return 0;
+    }
+    println!("安裝中（會跳出密碼視窗）…");
+    let installed = Command::new("pkexec")
+        .args(["apt-get", "install", "-y"])
+        .arg(&dest)
+        .status()
+        .map(|s| s.success())
+        .unwrap_or(false);
+    if installed {
+        println!("已更新到 {latest}，重新加入 widget 或重啟 plasmashell 後生效");
+        0
+    } else {
+        eprintln!("安裝失敗或已取消；deb 留在 {}", dest.display());
+        1
+    }
+}

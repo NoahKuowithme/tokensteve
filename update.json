@@ -1,0 +1,6 @@
+{
+  "version": "0.4.0",
+  "deb_url": "https://api.github.com/repos/NoahKuowithme/tokensteve/contents/dist/tokensteve_0.4.0_amd64.deb.b64",
+  "sha256": "447ea79256d72d112cad933ddcd69bd4a0656f9ded436761f5d366db6ffee4bf",
+  "notes": "Steve panel 動畫、即時刷新（panel 30 秒／展開 15 秒）"
+}
