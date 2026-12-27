@@ -1095,6 +1095,7 @@ PlasmoidItem {
                 spacing: 16
 
                 SteveCard {
+                    Layout.fillWidth: false
                     Layout.preferredWidth: (flick.width - 48) * 0.56
                     Layout.alignment: Qt.AlignTop
                     PlasmaComponents.Label {
@@ -1222,6 +1223,7 @@ PlasmoidItem {
 
                 SteveCard {
                     visible: root.nowPlaying !== null
+                    Layout.fillWidth: false
                     Layout.preferredWidth: (flick.width - 48) * 0.42
                     Layout.alignment: Qt.AlignTop
                     PlasmaExtras.Heading { level: 3; text: i18n("歌詞") }
