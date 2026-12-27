@@ -579,6 +579,7 @@ PlasmoidItem {
                         text: i18n("TokenSteve")
                     }
                     PlasmaComponents.Label {
+                        visible: false
                         text: i18n("AI token 用量")
                         opacity: root.secondaryOpacity
                         font.pointSize: Kirigami.Theme.smallFont.pointSize
@@ -643,7 +644,7 @@ PlasmoidItem {
         Rectangle {
             anchors.fill: parent
             color: "#000000"
-            radius: 28
+            radius: 36
         }
 
         Flickable {
