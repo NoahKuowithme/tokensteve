@@ -1227,32 +1227,6 @@ PlasmoidItem {
                 }
 
                 SteveCard {
-                    PlasmaExtras.Heading { level: 3; text: i18n("額度 Live Activity") }
-                    Repeater {
-                        model: root.quotaProviders()
-                        delegate: RowLayout {
-                            Layout.fillWidth: true
-                            PlasmaComponents.Label {
-                                text: modelData.name
-                                Layout.fillWidth: true
-                            }
-                            PlasmaComponents.Label {
-                                text: modelData.rate_limits.length > 0
-                                    ? Math.round(modelData.rate_limits[0].used_percent) + "%"
-                                    : ""
-                                font.bold: true
-                                color: "#ffd23d"
-                            }
-                        }
-                    }
-                    PlasmaComponents.Label {
-                        visible: root.quotaProviders().length === 0
-                        text: i18n("尚無額度資料")
-                        opacity: root.secondaryOpacity
-                    }
-                }
-
-                SteveCard {
                     visible: root.nowPlaying !== null
                     PlasmaExtras.Heading { level: 3; text: i18n("歌詞") }
                     PlasmaComponents.Label {
