@@ -366,7 +366,7 @@ PlasmoidItem {
         repeat: true
         triggeredOnStart: true
         onTriggered: musicExecutable.connectSource(
-            "P=$(playerctl metadata --format '{{playerName}}\t{{status}}\t{{title}}\t{{artist}}\t{{mpris:artUrl}}\t{{mpris:length}}' 2>/dev/null | head -1); [ -n \"$P\" ] && printf '%s\t%s\n' \"$P\" \"$(playerctl position 2>/dev/null)\"")
+            "P=$(playerctl -p spotify metadata --format '{{playerName}}\t{{status}}\t{{title}}\t{{artist}}\t{{mpris:artUrl}}\t{{mpris:length}}' 2>/dev/null | head -1); [ -n \"$P\" ] && printf '%s\t%s\n' \"$P\" \"$(playerctl -p spotify position 2>/dev/null || playerctl position 2>/dev/null)\"")
     }
 
     Timer {
@@ -478,7 +478,7 @@ PlasmoidItem {
             color: "#000000"
             border.width: 1
             border.color: Qt.rgba(1, 1, 1, 0.14)
-            implicitWidth: pillRow.implicitWidth + 72
+            implicitWidth: Math.min(pillRow.implicitWidth + 40, 360)
             implicitHeight: Math.max(42, pillRow.implicitHeight + 6)
             Behavior on implicitWidth {
                 SpringAnimation { spring: 5.2; damping: 0.32; epsilon: 0.1 }

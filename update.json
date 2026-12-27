@@ -1,6 +1,6 @@
 {
-  "version": "0.22.7",
-  "deb_url": "https://api.github.com/repos/NoahKuowithme/tokensteve/contents/dist/tokensteve_0.22.7_amd64.deb.b64",
-  "sha256": "1b34b7bf2e3a781a032864e51601a7149cf1fb06635bb91114f658947b3b561b",
-  "notes": "卡片寬度溢出修正"
+  "version": "0.22.8",
+  "deb_url": "https://api.github.com/repos/NoahKuowithme/tokensteve/contents/dist/tokensteve_0.22.8_amd64.deb.b64",
+  "sha256": "ae150a8f14f63878d805d219485c513ca3e050cf4598ee5985cb210e24da06e8",
+  "notes": "膠囊寬度上限、優先 Spotify"
 }
