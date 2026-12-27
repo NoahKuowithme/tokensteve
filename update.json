@@ -1,6 +1,6 @@
 {
-  "version": "0.17.0",
-  "deb_url": "https://api.github.com/repos/NoahKuowithme/tokensteve/contents/dist/tokensteve_0.17.0_amd64.deb.b64",
-  "sha256": "374c61f74c506dea43fad3cea5c2141cee0fefb56dab76b1057eabf2fb46c885",
-  "notes": "封面放大、膠囊去黑邊、歌詞跟進度、meme 評語"
+  "version": "0.17.1",
+  "deb_url": "https://api.github.com/repos/NoahKuowithme/tokensteve/contents/dist/tokensteve_0.17.1_amd64.deb.b64",
+  "sha256": "c6a9c32f6bbfa65fc6ebce3af7ee00f1b47a8d06a4394a487febf6fd0414e0f4",
+  "notes": "打開面板自動檢查更新"
 }

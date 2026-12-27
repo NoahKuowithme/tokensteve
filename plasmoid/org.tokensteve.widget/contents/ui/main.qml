@@ -408,7 +408,13 @@ PlasmoidItem {
         onTriggered: root.refresh(false)
     }
 
-    onExpandedChanged: if (expanded) root.refresh(false)
+    onExpandedChanged: {
+        if (expanded) {
+            root.refresh(false);
+            updateExecutable.connectSource(
+                "/usr/bin/tokensteve --check-update --json");
+        }
+    }
 
     compactRepresentation: MouseArea {
         Layout.minimumWidth: pill.implicitWidth
