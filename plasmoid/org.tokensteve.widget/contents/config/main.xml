@@ -25,6 +25,14 @@
       <label>Panel pet: auto, claw, steve or off</label>
       <default>auto</default>
     </entry>
+    <entry name="voiceSteve" type="Bool">
+      <label>Steve speaks usage aloud when clicked</label>
+      <default>true</default>
+    </entry>
+    <entry name="notifyRefill" type="Bool">
+      <label>Notify SWARM IT when quota refills</label>
+      <default>true</default>
+    </entry>
     <entry name="animateSteve" type="Bool">
       <label>Animate Steve in the panel</label>
       <default>true</default>

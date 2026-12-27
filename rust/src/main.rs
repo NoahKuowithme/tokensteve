@@ -16,7 +16,7 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::time::{SystemTime, UNIX_EPOCH};
 
-const VERSION: &str = "0.11.0";
+const VERSION: &str = "0.12.0";
 const CACHE_VERSION: u64 = 1;
 const PERIODS: [&str; 3] = ["today", "7d", "30d"];
 const PERIOD_LIMITS: [i64; 3] = [0, 6, 29];
@@ -2111,8 +2111,8 @@ fn notify_quota_refill(provider: &Provider) {
                     icon,
                     "-u",
                     "normal",
-                    "額度回滿了",
-                    &format!("GPT {label}額度已重置，Steve 跳起來了"),
+                    "SWARM IT",
+                    &format!("GPT {label}額度已重置，SWARM IT！"),
                 ])
                 .stdin(Stdio::null())
                 .stdout(Stdio::null())

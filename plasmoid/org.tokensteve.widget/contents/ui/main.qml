@@ -35,6 +35,60 @@ PlasmoidItem {
     property bool recentChange: false
     property int steveFrame: 0
     property int rankTab: 0
+    property int speechIndex: 0
+    property string speechText: ""
+    property real lastQuotaPercent: -1
+    readonly property bool voiceSteve: plasmoid.configuration.voiceSteve !== false
+    readonly property bool notifyRefill: plasmoid.configuration.notifyRefill !== false
+
+    function steveLines() {
+        if (!root.report) return [i18n("還在讀紀錄，等我一下…")];
+        var lines = [];
+        lines.push(i18n("今天已經燒了 %1 token！",
+                        root.fmt(root.report.totals.today.total)));
+        if (root.report.top_models.length > 0) {
+            var top = root.report.top_models[0];
+            lines.push(i18n("燒最兇的是 %1，佔 %2%。",
+                            top.label, top.share_30d_percent.toFixed(1)));
+        }
+        var codex = root.codexProvider;
+        if (codex && codex.rate_limits.length > 0) {
+            var limit = codex.rate_limits[0];
+            lines.push(i18n("GPT %1額度用了 %2%。", limit.label,
+                            Math.round(limit.used_percent)));
+            if (limit.resets_at) {
+                var mins = Math.max(0, Math.round(
+                    (new Date(limit.resets_at) - new Date()) / 60000));
+                lines.push(i18n("再 %1 小時 %2 分就重置，SWARM IT！",
+                                Math.floor(mins / 60), mins % 60));
+            }
+        }
+        lines.push(i18n("近 30 天總共 %1，繼續衝！",
+                        root.fmt(root.report.totals["30d"].total)));
+        return lines;
+    }
+
+    function steveTalk() {
+        var lines = root.steveLines();
+        root.speechText = lines[root.speechIndex % lines.length];
+        root.speechIndex += 1;
+        if (root.voiceSteve) {
+            var safe = root.speechText.replace(/'/g, "");
+            talkExecutable.connectSource(
+                "spd-say -l zh-TW '" + safe + "' 2>/dev/null || espeak-ng -v cmn '" + safe + "' 2>/dev/null || true");
+        }
+    }
+
+    function watchQuota() {
+        var codex = root.codexProvider;
+        if (!codex || codex.rate_limits.length === 0) return;
+        var used = codex.rate_limits[0].used_percent;
+        if (root.notifyRefill && root.lastQuotaPercent >= 50 && used <= 5) {
+            talkExecutable.connectSource(
+                "notify-send -a TokenSteve -i /usr/share/plasma/plasmoids/org.tokensteve.widget/contents/images/steve.gif 'SWARM IT' 'GPT 5 小時額度已重置！'");
+        }
+        root.lastQuotaPercent = used;
+    }
     readonly property string petMode: plasmoid.configuration.petMode || "auto"
 
     function petGlyph() {
@@ -129,6 +183,7 @@ PlasmoidItem {
             try {
                 root.report = JSON.parse(data["stdout"] || "");
                 root.codexProvider = root.providerById("codex");
+                root.watchQuota();
                 var today = root.report.totals.today.total;
                 if (root.lastToday >= 0 && today > root.lastToday) {
                     root.recentChange = true;
@@ -156,6 +211,15 @@ PlasmoidItem {
                 root.updateStatus = stdout.trim().split("\n").pop() || "";
                 root.refresh(true);
             }
+        }
+    }
+
+    Plasma5Support.DataSource {
+        id: talkExecutable
+        engine: "executable"
+        connectedSources: []
+        onNewData: function(sourceName, data) {
+            talkExecutable.disconnectSource(sourceName);
         }
     }
 
@@ -226,8 +290,15 @@ PlasmoidItem {
                     source: Qt.resolvedUrl("../images/steve-" + root.steveFrame + ".png")
                     fillMode: Image.PreserveAspectFit
                     smooth: false
-                    Layout.preferredWidth: 40
-                    Layout.preferredHeight: 40
+                    Layout.preferredWidth: 44
+                    Layout.preferredHeight: 44
+                    MouseArea {
+                        anchors.fill: parent
+                        cursorShape: Qt.PointingHandCursor
+                        onClicked: root.steveTalk()
+                    }
+                    PlasmaComponents.ToolTip.text: i18n("點 Steve 跟她說話")
+                    PlasmaComponents.ToolTip.visible: false
                 }
                 ColumnLayout {
                     Layout.fillWidth: true
@@ -297,6 +368,16 @@ PlasmoidItem {
                 width: flick.width - 32
                 x: 16
                 spacing: 20
+
+                SteveCard {
+                    visible: root.speechText.length > 0
+                    PlasmaComponents.Label {
+                        text: "\u{1F4AC} " + root.speechText
+                        wrapMode: Text.WordWrap
+                        Layout.fillWidth: true
+                        font.bold: true
+                    }
+                }
 
                 PlasmaComponents.Label {
                     visible: root.errorText.length > 0

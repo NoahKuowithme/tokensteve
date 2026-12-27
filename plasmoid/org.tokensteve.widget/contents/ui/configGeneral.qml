@@ -9,6 +9,8 @@ Kirigami.FormLayout {
     property alias cfg_refreshMinutes: refreshSpin.value
     property alias cfg_showLabel: showLabelCheck.checked
     property alias cfg_animateSteve: animateSteveCheck.checked
+    property alias cfg_voiceSteve: voiceSteveCheck.checked
+    property alias cfg_notifyRefill: notifyRefillCheck.checked
     property string cfg_compactMode: "today"
     property string cfg_theme: "glass"
     property string cfg_petMode: "auto"
@@ -74,6 +76,18 @@ Kirigami.FormLayout {
         id: animateSteveCheck
         Kirigami.FormData.label: i18n("Steve 動畫:")
         text: i18n("讓 Steve 在 panel 動起來")
+    }
+
+    QQC2.CheckBox {
+        id: voiceSteveCheck
+        Kirigami.FormData.label: i18n("Steve 說話:")
+        text: i18n("點 Steve 時唸出用量（需 speech-dispatcher）")
+    }
+
+    QQC2.CheckBox {
+        id: notifyRefillCheck
+        Kirigami.FormData.label: i18n("額度通知:")
+        text: i18n("5 小時額度重置時推送 SWARM IT")
     }
 
     QQC2.Label {
