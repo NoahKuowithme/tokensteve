@@ -469,8 +469,8 @@ PlasmoidItem {
             color: "#000000"
             border.width: 1
             border.color: Qt.rgba(1, 1, 1, 0.14)
-            implicitWidth: pillRow.implicitWidth + 24
-            implicitHeight: Math.max(50, pillRow.implicitHeight + 10)
+            implicitWidth: pillRow.implicitWidth + 72
+            implicitHeight: Math.max(58, pillRow.implicitHeight + 14)
             Behavior on implicitWidth {
                 SpringAnimation { spring: 5.2; damping: 0.32; epsilon: 0.1 }
             }
@@ -483,9 +483,9 @@ PlasmoidItem {
                 anchors.centerIn: parent
                 spacing: 10
                 Rectangle {
-                    Layout.preferredWidth: 38
-                    Layout.preferredHeight: 38
-                    radius: 11
+                    Layout.preferredWidth: 46
+                    Layout.preferredHeight: 46
+                    radius: 13
                     clip: true
                     color: "transparent"
                     Image {
@@ -504,7 +504,8 @@ PlasmoidItem {
                         : root.nowPlaying
                             ? root.nowPlaying.title : root.compactText()
                     elide: Text.ElideRight
-                    Layout.maximumWidth: root.toast ? 320 : 180
+                    Layout.maximumWidth: root.toast ? 380 : 260
+                    font.pointSize: Kirigami.Theme.defaultFont.pointSize * 1.3
                     font.bold: true
                     color: "#ffffff"
                 }
