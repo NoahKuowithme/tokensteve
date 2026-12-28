@@ -1101,7 +1101,6 @@ PlasmoidItem {
 
             RowLayout {
                 id: musicColumn
-                y: 0
                 visible: root.panelMode === 1
                 width: flick.width - 40
                 x: 20

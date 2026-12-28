@@ -1,6 +1,6 @@
 {
-  "version": "0.24.0",
-  "deb_url": "https://api.github.com/repos/NoahKuowithme/tokensteve/contents/dist/tokensteve_0.24.0_amd64.deb.b64",
-  "sha256": "c81e70e466fdb3ec504666f90216c40f2084e9a76b67e5e66b9a7bdd7dd9c7d0",
-  "notes": "音樂頁純黑島視覺重做"
+  "version": "0.24.1",
+  "deb_url": "https://api.github.com/repos/NoahKuowithme/tokensteve/contents/dist/tokensteve_0.24.1_amd64.deb.b64",
+  "sha256": "f01674d26b94bfc1ab56d989d50162e0fa46a452997a7e1d3a636371c45077ff",
+  "notes": "修 QML 重複屬性"
 }
