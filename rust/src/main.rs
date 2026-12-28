@@ -16,7 +16,7 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::time::{SystemTime, UNIX_EPOCH};
 
-const VERSION: &str = "0.24.2";
+const VERSION: &str = "0.25.0";
 const CACHE_VERSION: u64 = 1;
 const PERIODS: [&str; 3] = ["today", "7d", "30d"];
 const PERIOD_LIMITS: [i64; 3] = [0, 6, 29];
@@ -1808,6 +1808,9 @@ fn main() {
     if has("--self-update") {
         std::process::exit(self_update(&load_config()));
     }
+    if has("--ping") {
+        std::process::exit(ping_providers());
+    }
     let report = collect(has("--refresh"), !has("--no-api"), !has("--no-cache"));
     if has("--json") {
         println!("{}", report);
@@ -2448,4 +2451,112 @@ fn key_provider_quota(
         }
     }
     Some(provider)
+}
+
+
+// ------------------------------------------------------- provider ping ---
+fn strip_jsonc(text: &str) -> String {
+    let mut out = String::new();
+    let mut chars = text.chars().peekable();
+    let mut in_str = false;
+    let mut escaped = false;
+    while let Some(c) = chars.next() {
+        if in_str {
+            out.push(c);
+            if escaped { escaped = false; }
+            else if c == '\\' { escaped = true; }
+            else if c == '"' { in_str = false; }
+            continue;
+        }
+        match c {
+            '"' => { in_str = true; out.push(c); }
+            '/' if chars.peek() == Some(&'/') => {
+                for n in chars.by_ref() { if n == '\n' { out.push('\n'); break; } }
+            }
+            '/' if chars.peek() == Some(&'*') => {
+                chars.next();
+                let mut prev = ' ';
+                for n in chars.by_ref() {
+                    if prev == '*' && n == '/' { break; }
+                    prev = n;
+                }
+            }
+            _ => out.push(c),
+        }
+    }
+    // trailing commas
+    let mut cleaned = String::new();
+    let bytes: Vec<char> = out.chars().collect();
+    for (i, c) in bytes.iter().enumerate() {
+        if *c == ',' {
+            let next = bytes[i + 1..].iter().find(|x| !x.is_whitespace());
+            if matches!(next, Some('}') | Some(']')) { continue; }
+        }
+        cleaned.push(*c);
+    }
+    cleaned
+}
+
+fn ping_providers() -> i32 {
+    let home = std::env::var("HOME").unwrap_or_default();
+    let mut config = None;
+    for name in ["opencode.jsonc", "opencode.json"] {
+        let path = format!("{home}/.config/opencode/{name}");
+        if let Ok(text) = std::fs::read_to_string(&path) {
+            config = serde_json::from_str::<Value>(&strip_jsonc(&text)).ok();
+            if config.is_some() { break; }
+        }
+    }
+    let Some(config) = config else {
+        println!("找不到或讀不懂 ~/.config/opencode/opencode.jsonc");
+        return 1;
+    };
+    let providers = config.get("provider").and_then(|v| v.as_object());
+    let Some(providers) = providers else {
+        println!("OpenCode 設定裡沒有 provider 區塊");
+        return 1;
+    };
+    println!("OpenCode provider 連線檢查（每個最多等 6 秒）");
+    println!("{:<24} {:<10} {:<8} {}", "provider", "狀態", "耗時", "baseURL");
+    for (name, spec) in providers {
+        let options = spec.get("options");
+        let base = options.and_then(|o| o.get("baseURL"))
+            .and_then(|v| v.as_str()).unwrap_or("");
+        if base.is_empty() {
+            println!("{:<24} {:<10} {:<8} {}", name, "內建", "-", "(無 baseURL，官方 provider)");
+            continue;
+        }
+        let mut key = options.and_then(|o| o.get("apiKey"))
+            .and_then(|v| v.as_str()).unwrap_or("").to_string();
+        if let Some(var) = key.strip_prefix("{env:").and_then(|v| v.strip_suffix('}')) {
+            key = std::env::var(var).unwrap_or_default();
+        }
+        let url = format!("{}/models", base.trim_end_matches('/'));
+        let mut cmd = std::process::Command::new("curl");
+        cmd.args(["-s", "-o", "/dev/null", "-m", "6",
+                  "-w", "%{http_code} %{time_total}"]);
+        if !key.is_empty() {
+            cmd.args(["-H", &format!("Authorization: Bearer {key}")]);
+        }
+        cmd.arg(&url);
+        match cmd.output() {
+            Ok(out) => {
+                let text = String::from_utf8_lossy(&out.stdout).to_string();
+                let mut parts = text.split_whitespace();
+                let code = parts.next().unwrap_or("000");
+                let secs = parts.next().unwrap_or("-");
+                let status = match code {
+                    "200" => "OK",
+                    "401" | "403" => "key 問題",
+                    "000" => "連不上/逾時",
+                    _ => "有回應",
+                };
+                println!("{:<24} {:<10} {:<8} {}", name, status,
+                         format!("{secs}s"), base);
+            }
+            Err(e) => println!("{:<24} {:<10} {:<8} {}", name, "錯誤", "-", e),
+        }
+    }
+    println!("\n連不上/逾時的那家，就是 OpenCode 會卡住工作的來源。");
+    0
 }

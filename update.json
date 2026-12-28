@@ -1,6 +1,6 @@
 {
-  "version": "0.24.2",
-  "deb_url": "https://api.github.com/repos/NoahKuowithme/tokensteve/contents/dist/tokensteve_0.24.2_amd64.deb.b64",
-  "sha256": "573a31f35d65e909503ddfd7a04499ca4e8f8d02f2ae8ea50a60fe8e01fe0323",
-  "notes": "膠囊寬度固定不被 panel 拉伸"
+  "version": "0.25.0",
+  "deb_url": "https://api.github.com/repos/NoahKuowithme/tokensteve/contents/dist/tokensteve_0.25.0_amd64.deb.b64",
+  "sha256": "cabd0b1d8bd721235041bfe5dcc55ae682ffb839df8a2316637ed7ac66afd55b",
+  "notes": "provider 連線檢查 --ping"
 }
