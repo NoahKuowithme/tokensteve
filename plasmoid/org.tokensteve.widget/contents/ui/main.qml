@@ -620,7 +620,7 @@ PlasmoidItem {
 
     fullRepresentation: PlasmaExtras.Representation {
         Layout.preferredWidth: root.panelMode === 1 ? 760 : Kirigami.Units.gridUnit * 38
-        Layout.preferredHeight: root.panelMode === 1 ? 264 : Kirigami.Units.gridUnit * 46
+        Layout.preferredHeight: root.panelMode === 1 ? 336 : Kirigami.Units.gridUnit * 46
         Layout.minimumWidth: Layout.preferredWidth
         Layout.maximumWidth: Layout.preferredWidth
         Layout.minimumHeight: Layout.preferredHeight
@@ -1337,6 +1337,8 @@ PlasmoidItem {
                             radius: 12
                             clip: true
                             color: "#2c2c2e"
+                            border.width: 1
+                            border.color: Qt.rgba(1, 1, 1, 0.25)
                             Image {
                                 anchors.fill: parent
                                 source: root.nowPlaying ? root.nowPlaying.art : ""
@@ -1385,11 +1387,18 @@ PlasmoidItem {
                         id: seekBar
                         visible: root.nowPlaying !== null
                         Layout.fillWidth: true
-                        height: 4
-                        radius: 2
-                        color: Qt.rgba(1, 1, 1, 0.2)
+                        height: 28
+                        color: "transparent"
+                        Rectangle {
+                            anchors.verticalCenter: parent.verticalCenter
+                            width: parent.width
+                            height: 4
+                            radius: 2
+                            color: Qt.rgba(1, 1, 1, 0.2)
+                        }
                         MouseArea {
                             anchors.fill: parent
+                            cursorShape: Qt.PointingHandCursor
                             onClicked: function (mouse) {
                                 if (!root.nowPlaying
                                         || root.nowPlaying.length <= 0)
