@@ -16,7 +16,7 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::time::{SystemTime, UNIX_EPOCH};
 
-const VERSION: &str = "0.27.1";
+const VERSION: &str = "0.27.2";
 const CACHE_VERSION: u64 = 1;
 const PERIODS: [&str; 3] = ["today", "7d", "30d"];
 const PERIOD_LIMITS: [i64; 3] = [0, 6, 29];
@@ -2582,7 +2582,7 @@ fn ping_providers() -> i32 {
                         let base = known.iter()
                             .find(|(k, _)| k.eq_ignore_ascii_case(id))
                             .map(|(_, b)| *b).unwrap_or("");
-                        if !id.is_empty() {
+                        if !id.is_empty() && !id.starts_with("mcp_") {
                             auth_providers.push((
                                 id.to_string(), base.to_string(), key));
                         }
