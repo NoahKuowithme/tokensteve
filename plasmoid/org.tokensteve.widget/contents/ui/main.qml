@@ -511,6 +511,10 @@ PlasmoidItem {
     compactRepresentation: MouseArea {
         Layout.fillWidth: false
         Layout.fillHeight: true
+        Layout.topMargin: 0
+        Layout.bottomMargin: 0
+        Layout.leftMargin: 0
+        Layout.rightMargin: 0
         Layout.minimumWidth: pill.implicitWidth
         Layout.preferredWidth: pill.implicitWidth
         Layout.maximumWidth: pill.implicitWidth
