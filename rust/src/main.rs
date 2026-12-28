@@ -16,7 +16,7 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::time::{SystemTime, UNIX_EPOCH};
 
-const VERSION: &str = "0.25.0";
+const VERSION: &str = "0.26.0";
 const CACHE_VERSION: u64 = 1;
 const PERIODS: [&str; 3] = ["today", "7d", "30d"];
 const PERIOD_LIMITS: [i64; 3] = [0, 6, 29];
@@ -1561,6 +1561,7 @@ fn collect(refresh: bool, use_api: bool, use_cache: bool) -> Value {
         "top_models": global_ranking(&providers, 0, grand),
         "top_places": global_ranking(&providers, 1, grand),
         "top_sessions": global_ranking(&providers, 2, grand),
+        "local": local_status(),
     })
 }
 
@@ -2559,4 +2560,66 @@ fn ping_providers() -> i32 {
     }
     println!("\n連不上/逾時的那家，就是 OpenCode 會卡住工作的來源。");
     0
+}
+
+
+// --------------------------------------------------------- local models ---
+fn local_status() -> Value {
+    // RAM from /proc/meminfo
+    let mut ram_total = 0u64;
+    let mut ram_avail = 0u64;
+    if let Ok(text) = std::fs::read_to_string("/proc/meminfo") {
+        for line in text.lines() {
+            let mut parts = line.split_whitespace();
+            match (parts.next(), parts.next()) {
+                (Some("MemTotal:"), Some(v)) => ram_total = v.parse().unwrap_or(0) * 1024,
+                (Some("MemAvailable:"), Some(v)) => ram_avail = v.parse().unwrap_or(0) * 1024,
+                _ => {}
+            }
+        }
+    }
+    // GPU via nvidia-smi
+    let mut gpu = json!(null);
+    if let Ok(out) = std::process::Command::new("nvidia-smi")
+        .args(["--query-gpu=name,memory.used,memory.total,utilization.gpu",
+               "--format=csv,noheader,nounits"])
+        .output()
+    {
+        let text = String::from_utf8_lossy(&out.stdout).to_string();
+        if let Some(line) = text.lines().next() {
+            let f: Vec<&str> = line.split(',').map(|x| x.trim()).collect();
+            if f.len() >= 4 {
+                gpu = json!({
+                    "name": f[0],
+                    "vram_used_mb": f[1].parse::<u64>().unwrap_or(0),
+                    "vram_total_mb": f[2].parse::<u64>().unwrap_or(0),
+                    "util_percent": f[3].parse::<u64>().unwrap_or(0),
+                });
+            }
+        }
+    }
+    // Ollama running models
+    let mut models = Vec::new();
+    if let Ok(out) = std::process::Command::new("curl")
+        .args(["-s", "-m", "2", "http://127.0.0.1:11434/api/ps"])
+        .output()
+    {
+        if let Ok(v) = serde_json::from_slice::<Value>(&out.stdout) {
+            if let Some(list) = v.get("models").and_then(|m| m.as_array()) {
+                for m in list {
+                    models.push(json!({
+                        "name": m.get("name").and_then(|x| x.as_str()).unwrap_or(""),
+                        "size_vram": m.get("size_vram").and_then(|x| x.as_u64()).unwrap_or(0),
+                        "expires_at": m.get("expires_at").and_then(|x| x.as_str()).unwrap_or(""),
+                    }));
+                }
+            }
+        }
+    }
+    json!({
+        "ram_total": ram_total,
+        "ram_used": ram_total.saturating_sub(ram_avail),
+        "gpu": gpu,
+        "ollama_models": models,
+    })
 }

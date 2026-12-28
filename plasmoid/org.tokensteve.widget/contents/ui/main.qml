@@ -779,6 +779,44 @@ PlasmoidItem {
 
                 // Donut: model share (dashboard style)
                 SteveCard {
+                    visible: root.report !== null && root.report.local
+                    PlasmaExtras.Heading { level: 3; text: i18n("本地模型") }
+                    PlasmaComponents.Label {
+                        visible: root.report && root.report.local
+                            && root.report.local.gpu
+                        text: root.report && root.report.local.gpu
+                            ? root.report.local.gpu.name + " · VRAM "
+                              + root.report.local.gpu.vram_used_mb + "/"
+                              + root.report.local.gpu.vram_total_mb + " MB · GPU "
+                              + root.report.local.gpu.util_percent + "%" : ""
+                        color: "#ffffff"
+                    }
+                    PlasmaComponents.Label {
+                        text: root.report && root.report.local
+                            ? "RAM " + (root.report.local.ram_used / 1073741824).toFixed(1)
+                              + "/" + (root.report.local.ram_total / 1073741824).toFixed(1)
+                              + " GB" : ""
+                        color: Qt.rgba(1, 1, 1, 0.55)
+                    }
+                    Repeater {
+                        model: root.report && root.report.local
+                            ? root.report.local.ollama_models : []
+                        delegate: PlasmaComponents.Label {
+                            text: "\u25CF " + modelData.name + " · "
+                                + (modelData.size_vram / 1073741824).toFixed(1)
+                                + " GB VRAM"
+                            color: "#ffffff"
+                        }
+                    }
+                    PlasmaComponents.Label {
+                        visible: !root.report || !root.report.local
+                            || root.report.local.ollama_models.length === 0
+                        text: i18n("Ollama 無載入中的模型")
+                        color: Qt.rgba(1, 1, 1, 0.35)
+                    }
+                }
+
+                SteveCard {
                     visible: root.report !== null
                         && root.report.top_models.length > 0
                     PlasmaExtras.Heading {
