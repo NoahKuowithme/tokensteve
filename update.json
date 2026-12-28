@@ -1,6 +1,6 @@
 {
-  "version": "0.32.5",
-  "deb_url": "https://api.github.com/repos/NoahKuowithme/tokensteve/contents/dist/tokensteve_0.32.5_amd64.deb.b64",
-  "sha256": "dd8035738824ebdc887c31781c223076e8bb3d48a2b17d1b161a3af51e42a842",
-  "notes": "內部 UI 跟著面板縮放"
+  "version": "0.32.6",
+  "deb_url": "https://api.github.com/repos/NoahKuowithme/tokensteve/contents/dist/tokensteve_0.32.6_amd64.deb.b64",
+  "sha256": "44f1037b8af55cdb92f5fb0ac470bdca02a73c81f5ad0ac52cf89b54ca6598c5",
+  "notes": "膠囊封面跟高度走"
 }

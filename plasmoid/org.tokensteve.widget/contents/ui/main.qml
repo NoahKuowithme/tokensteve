@@ -564,8 +564,8 @@ PlasmoidItem {
                 anchors.centerIn: parent
                 spacing: 10
                 Rectangle {
-                    Layout.preferredWidth: 30
-                    Layout.preferredHeight: 30
+                    Layout.preferredWidth: Math.max(20, pill.height - 12)
+                    Layout.preferredHeight: Math.max(20, pill.height - 12)
                     radius: 8
                     clip: true
                     color: "transparent"
