@@ -1,6 +1,6 @@
 {
-  "version": "0.32.13",
-  "deb_url": "https://api.github.com/repos/NoahKuowithme/tokensteve/contents/dist/tokensteve_0.32.13_amd64.deb.b64",
-  "sha256": "a6b3bf5086f5a3b6d08159a7376dcdb939c0f1908e8005e39ec8da47959d89d6",
-  "notes": "封面加大"
+  "version": "0.32.14",
+  "deb_url": "https://api.github.com/repos/NoahKuowithme/tokensteve/contents/dist/tokensteve_0.32.14_amd64.deb.b64",
+  "sha256": "17a2e21aa780a46f0dfae4fb5750a4a8e1b959e663c9a9e4f0e2bb3b74d5f740",
+  "notes": "meme 文案修正"
 }

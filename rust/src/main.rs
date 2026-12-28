@@ -16,7 +16,7 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::time::{SystemTime, UNIX_EPOCH};
 
-const VERSION: &str = "0.32.13";
+const VERSION: &str = "0.32.14";
 const CACHE_VERSION: u64 = 1;
 const PERIODS: [&str; 3] = ["today", "7d", "30d"];
 const PERIOD_LIMITS: [i64; 3] = [0, 6, 29];
@@ -1629,7 +1629,7 @@ fn meme_line(report: &Value) -> String {
         0.0
     };
     let line = if score >= 100.0 {
-        "SWARM IT!!! 額度全滿，重置見"
+        "SWARM IT!!! 額度用滿了，等重置"
     } else if score >= 90.0 {
         "算力不足… hushus，would you like fries with that?"
     } else if score >= 70.0 {

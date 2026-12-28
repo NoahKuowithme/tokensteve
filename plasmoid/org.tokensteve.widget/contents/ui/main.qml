@@ -161,7 +161,7 @@ PlasmoidItem {
             : todayTotal >= 10000000 ? 50
             : todayTotal >= 1000000 ? 30
             : todayTotal > 0 ? 10 : 0;
-        lines.push(score >= 100 ? i18n("SWARM IT!!! 額度全滿，重置見")
+        lines.push(score >= 100 ? i18n("SWARM IT!!! 額度用滿了，等重置")
             : score >= 90 ? i18n("算力不足… hushus，would you like fries with that?")
             : score >= 70 ? i18n("MORE AGENTS, MORE CODE, MORE TOKENS! 麥當勞打工預備")
             : score >= 50 ? i18n("API CALL!!! tokenmaxxing 中，MEGACOOK")
