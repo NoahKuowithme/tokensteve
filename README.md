@@ -13,7 +13,7 @@ Plasma panel 本體依 KDE 規範是 QML plasmoid 殼，介面遵循 Apple HIG �
 ## 安裝
 
 ```bash
-sudo apt install ./tokensteve_0.32.12_amd64.deb
+sudo apt install ./tokensteve_0.32.13_amd64.deb
 ```
 
 裝完後：右鍵 panel →「新增 Widget」→ 搜尋「TokenSteve」→ 拖到 panel。

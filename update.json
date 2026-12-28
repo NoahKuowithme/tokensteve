@@ -1,6 +1,6 @@
 {
-  "version": "0.32.12",
-  "deb_url": "https://api.github.com/repos/NoahKuowithme/tokensteve/contents/dist/tokensteve_0.32.12_amd64.deb.b64",
-  "sha256": "3b1c4d72a4c240e000c90f98f8eeeb1973b15c05bfec3da061a5f42b940f0744",
-  "notes": "顯示播放平台、長歌名伸長"
+  "version": "0.32.13",
+  "deb_url": "https://api.github.com/repos/NoahKuowithme/tokensteve/contents/dist/tokensteve_0.32.13_amd64.deb.b64",
+  "sha256": "a6b3bf5086f5a3b6d08159a7376dcdb939c0f1908e8005e39ec8da47959d89d6",
+  "notes": "封面加大"
 }

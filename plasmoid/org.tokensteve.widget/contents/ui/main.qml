@@ -524,7 +524,7 @@ PlasmoidItem {
             border.width: 1
             border.color: root.frostBorder
             implicitWidth: Math.min(pillRow.implicitWidth + 40, root.toast ? 460 : 640)
-            implicitHeight: 44
+            implicitHeight: 56
             clip: true
             // Tokamak motion: spring without bounce. In Qt, a lower
             // damping value comes to rest faster (more damping).
@@ -1353,8 +1353,8 @@ PlasmoidItem {
                         Layout.fillWidth: true
                         spacing: 16
                         Rectangle {
-                            Layout.preferredWidth: 96 * root.uiScale
-                            Layout.preferredHeight: 96 * root.uiScale
+                            Layout.preferredWidth: 128 * root.uiScale
+                            Layout.preferredHeight: 128 * root.uiScale
                             radius: 12
                             clip: true
                             color: "#2c2c2e"
