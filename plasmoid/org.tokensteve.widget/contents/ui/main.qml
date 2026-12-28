@@ -57,6 +57,7 @@ PlasmoidItem {
     property int steveFrame: 0
     property int rankTab: 0
     property int panelMode: 0
+    property real uiScale: 1
     property var nowPlaying: null
     property int musicMiss: 0
     property real waveTick: 0
@@ -793,6 +794,8 @@ PlasmoidItem {
 
         Flickable {
             id: flick
+            onWidthChanged: root.uiScale = Math.max(0.75,
+                Math.min(1.6, width / 760))
             anchors.fill: parent
             contentWidth: width
             contentHeight: root.panelMode === 0 ? column.implicitHeight : musicColumn.implicitHeight
@@ -1331,8 +1334,8 @@ PlasmoidItem {
                         Layout.fillWidth: true
                         spacing: 16
                         Rectangle {
-                            Layout.preferredWidth: 96
-                            Layout.preferredHeight: 96
+                            Layout.preferredWidth: 96 * root.uiScale
+                            Layout.preferredHeight: 96 * root.uiScale
                             radius: 12
                             clip: true
                             color: "#2c2c2e"
@@ -1358,7 +1361,7 @@ PlasmoidItem {
                                 text: root.nowPlaying ? root.nowPlaying.title : ""
                                 font.family: "Inter, Noto Sans CJK TC, sans-serif"
                                 font.weight: Font.DemiBold
-                                font.pixelSize: 17
+                                font.pixelSize: 17 * root.uiScale
                                 color: "#ffffff"
                                 elide: Text.ElideRight
                                 Layout.fillWidth: true
@@ -1367,7 +1370,7 @@ PlasmoidItem {
                                 text: root.nowPlaying
                                     ? root.nowPlaying.artist : ""
                                 font.family: "Inter, Noto Sans CJK TC, sans-serif"
-                                font.pixelSize: 13
+                                font.pixelSize: 13 * root.uiScale
                                 color: Qt.rgba(1, 1, 1, 0.55)
                                 elide: Text.ElideRight
                                 Layout.fillWidth: true
@@ -1446,8 +1449,8 @@ PlasmoidItem {
                         PlasmaComponents.ToolButton {
                             icon.name: "media-skip-backward"
                             flat: true
-                            Layout.preferredWidth: 64
-                            Layout.preferredHeight: 64
+                            Layout.preferredWidth: 64 * root.uiScale
+                            Layout.preferredHeight: 64 * root.uiScale
                             onClicked: { root.clickFeedback(); musicExecutable.connectSource(
                                 "playerctl previous"); }
                         }
@@ -1456,16 +1459,16 @@ PlasmoidItem {
                                 && root.nowPlaying.status === "Playing"
                                 ? "media-playback-pause" : "media-playback-start"
                             flat: true
-                            Layout.preferredWidth: 72
-                            Layout.preferredHeight: 72
+                            Layout.preferredWidth: 72 * root.uiScale
+                            Layout.preferredHeight: 72 * root.uiScale
                             onClicked: { root.clickFeedback(); musicExecutable.connectSource(
                                 "playerctl play-pause"); }
                         }
                         PlasmaComponents.ToolButton {
                             icon.name: "media-skip-forward"
                             flat: true
-                            Layout.preferredWidth: 64
-                            Layout.preferredHeight: 64
+                            Layout.preferredWidth: 64 * root.uiScale
+                            Layout.preferredHeight: 64 * root.uiScale
                             onClicked: { root.clickFeedback(); musicExecutable.connectSource(
                                 "playerctl next"); }
                         }
@@ -1496,7 +1499,7 @@ PlasmoidItem {
                             font.family: "Inter, Noto Sans CJK TC, sans-serif"
                             font.weight: index === cur
                                 ? Font.DemiBold : Font.Normal
-                            font.pixelSize: index === cur ? 18 : 15
+                            font.pixelSize: (index === cur ? 18 : 15) * root.uiScale
                             color: index === cur
                                 ? "#ffffff" : Qt.rgba(1, 1, 1, 0.3)
                             MouseArea {

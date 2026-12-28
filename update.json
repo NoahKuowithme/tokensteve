@@ -1,6 +1,6 @@
 {
-  "version": "0.32.4",
-  "deb_url": "https://api.github.com/repos/NoahKuowithme/tokensteve/contents/dist/tokensteve_0.32.4_amd64.deb.b64",
-  "sha256": "4f3d0efefe025d492bd340c9ace856eadaf7f6bd13e0dd6e2e66ae2f8ae5ef58",
-  "notes": "膠囊封面溢出、通知擠壓、進度拖曳"
+  "version": "0.32.5",
+  "deb_url": "https://api.github.com/repos/NoahKuowithme/tokensteve/contents/dist/tokensteve_0.32.5_amd64.deb.b64",
+  "sha256": "dd8035738824ebdc887c31781c223076e8bb3d48a2b17d1b161a3af51e42a842",
+  "notes": "內部 UI 跟著面板縮放"
 }
