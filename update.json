@@ -1,6 +1,6 @@
 {
-  "version": "0.32.6",
-  "deb_url": "https://api.github.com/repos/NoahKuowithme/tokensteve/contents/dist/tokensteve_0.32.6_amd64.deb.b64",
-  "sha256": "44f1037b8af55cdb92f5fb0ac470bdca02a73c81f5ad0ac52cf89b54ca6598c5",
-  "notes": "膠囊封面跟高度走"
+  "version": "0.32.7",
+  "deb_url": "https://api.github.com/repos/NoahKuowithme/tokensteve/contents/dist/tokensteve_0.32.7_amd64.deb.b64",
+  "sha256": "58cec7d8a562c4d3b70b4e9c50b752a9fd217cf4ac604b86cd5ad6f99ce44756",
+  "notes": "膠囊填滿 panel 高度"
 }
