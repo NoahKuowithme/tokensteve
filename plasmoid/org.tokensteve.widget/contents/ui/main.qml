@@ -688,8 +688,17 @@ PlasmoidItem {
                         }
                     }
                 }
-                RowLayout {
-                    spacing: 4
+                Rectangle {
+                    radius: 18
+                    color: Qt.rgba(1, 1, 1, 0.06)
+                    border.width: 1
+                    border.color: Qt.rgba(1, 1, 1, 0.10)
+                    implicitWidth: modeRow.implicitWidth + 8
+                    implicitHeight: 40
+                    RowLayout {
+                        id: modeRow
+                        anchors.centerIn: parent
+                        spacing: 2
                     Repeater {
                         model: [i18n("Token"), i18n("音樂")]
                         delegate: PlasmaComponents.Button {
@@ -699,34 +708,44 @@ PlasmoidItem {
                             flat: true
                             // Veil adaptation: inactive controls recede.
                             opacity: checked || hovered ? 1 : 0.82
-                            Layout.minimumHeight: 36
+                            Layout.minimumHeight: 32
+                            scale: down ? 0.96 : 1
+                            Behavior on scale {
+                                NumberAnimation { duration: 120 }
+                            }
                             background: Rectangle {
                                 id: modeGlaze
-                                radius: 10
-                                color: parent.checked ? root.glazeChecked
-                                    : parent.hovered ? root.glazeHover
-                                    : Qt.rgba(1, 1, 1, 0.04)
-                                border.width: 1
-                                border.color: parent.checked
-                                    ? Qt.rgba(root.accent.r, root.accent.g,
-                                              root.accent.b,
-                                              0.25 + 0.35 * root.materialIntensity)
-                                    : Qt.rgba(1, 1, 1, 0.08)
+                                radius: 16
+                                color: parent.checked
+                                    ? Qt.rgba(1, 1, 1, 0.20)
+                                    : parent.hovered
+                                        ? Qt.rgba(1, 1, 1, 0.10)
+                                        : "transparent"
+                                border.width: parent.checked ? 1 : 0
+                                border.color: Qt.rgba(1, 1, 1,
+                                    0.35 * root.materialIntensity)
                                 Rectangle {
-                                    anchors.top: parent.top
-                                    anchors.left: parent.left
-                                    anchors.right: parent.right
-                                    anchors.topMargin: 1
-                                    anchors.leftMargin: 10
-                                    anchors.rightMargin: 10
-                                    height: 1
-                                    color: Qt.rgba(1, 1, 1,
-                                        (modeGlaze.parent.checked ? 0.35 : 0.12)
-                                        * root.materialIntensity)
+                                    anchors.fill: parent
+                                    radius: 16
+                                    visible: modeGlaze.parent.checked
+                                        || modeGlaze.parent.hovered
+                                    gradient: Gradient {
+                                        GradientStop { position: 0.0
+                                            color: Qt.rgba(1, 1, 1,
+                                                (modeGlaze.parent.checked
+                                                    ? 0.38 : 0.18)
+                                                * root.materialIntensity) }
+                                        GradientStop { position: 0.5
+                                            color: Qt.rgba(1, 1, 1,
+                                                0.06 * root.materialIntensity) }
+                                        GradientStop { position: 1.0
+                                            color: "transparent" }
+                                    }
                                 }
                             }
                             onClicked: { root.clickFeedback(); root.panelMode = index; }
                         }
+                    }
                     }
                 }
                 PlasmaComponents.BusyIndicator {

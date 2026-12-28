@@ -1,6 +1,6 @@
 {
-  "version": "0.32.8",
-  "deb_url": "https://api.github.com/repos/NoahKuowithme/tokensteve/contents/dist/tokensteve_0.32.8_amd64.deb.b64",
-  "sha256": "c7e4892eee4717bdca7cffa4558eead5197ac8e0e404ee7d8d2ed006a00b8e88",
-  "notes": "膠囊填滿 panel、封面加大"
+  "version": "0.32.9",
+  "deb_url": "https://api.github.com/repos/NoahKuowithme/tokensteve/contents/dist/tokensteve_0.32.9_amd64.deb.b64",
+  "sha256": "26473401f6959bd7f36cfb3fdbded138711c442cf6941d1822894700e149f3b5",
+  "notes": "segmented 玻璃按鈕"
 }
