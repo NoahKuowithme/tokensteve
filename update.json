@@ -1,6 +1,6 @@
 {
-  "version": "0.30.0",
-  "deb_url": "https://api.github.com/repos/NoahKuowithme/tokensteve/contents/dist/tokensteve_0.30.0_amd64.deb.b64",
-  "sha256": "7a76226df7a503bb5319312ab96f3cf2f280a9144731a8f2b7691df91e7e5cc9",
-  "notes": "按鍵聲音回饋"
+  "version": "0.32.0",
+  "deb_url": "https://api.github.com/repos/NoahKuowithme/tokensteve/contents/dist/tokensteve_0.32.0_amd64.deb.b64",
+  "sha256": "74480bbc9577cbe2eb06458d69f78ffab9e6ff117b0b652719cfd1cd0532712b",
+  "notes": "音樂偵測修正、點歌詞跳播、封面背景"
 }

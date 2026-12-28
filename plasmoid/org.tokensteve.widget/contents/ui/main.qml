@@ -1,7 +1,8 @@
 // TokenSteve — KDE Plasma 6 panel widget.
-// Design: Apple HIG aligned (see DESIGN.md): 44pt hit targets, 8pt spacing
-// grid, grouped-inset cards, secondary text at 72% for 4.5:1 contrast,
-// accent orange only for graphical bars, no high-frequency animation.
+// Design: Apple HIG hard thresholds + Tokamak material roles (see
+// DESIGN.md): Frost shell, Pastel cards, Glaze interactive controls,
+// receding inactive controls, critically-damped-style spring motion.
+// Tokamak is an unofficial KDE design proposal, adapted here, not copied.
 // Data: Rust backend /usr/bin/tokensteve --json
 import QtQuick
 import "."
@@ -21,8 +22,27 @@ PlasmoidItem {
     property bool loading: false
     property string errorText: ""
     readonly property string themeName: plasmoid.configuration.theme || "black"
+    // Tokamak derives its tint from the system accent. A plasmoid cannot
+    // read the wallpaper accent, so use KDE's highlight colour instead.
     readonly property color accent: themeName === "orange" ? "#ff7a1a"
-        : themeName === "light" ? "#0071e3" : "#6c5ce7"
+        : themeName === "light" ? "#0071e3" : Kirigami.Theme.highlightColor
+    // Legacy config key glassIntensity now controls Frost/Glaze specular.
+    readonly property real materialIntensity:
+        (plasmoid.configuration.glassIntensity === undefined
+            ? 60 : plasmoid.configuration.glassIntensity) / 100
+    // Frost: 94% opaque accent-tinted shell. Real backdrop blur depends on
+    // Plasma/KWin popup handling, so opacity carries readability on its own.
+    readonly property color frostColor: Qt.rgba(
+        0.045 + accent.r * 0.055,
+        0.055 + accent.g * 0.055,
+        0.075 + accent.b * 0.055, 0.94)
+    readonly property color frostBorder: Qt.rgba(
+        accent.r, accent.g, accent.b, 0.10 + 0.18 * materialIntensity)
+    // Glaze: interactive surfaces lit by hover / checked state.
+    readonly property color glazeChecked: Qt.rgba(
+        accent.r, accent.g, accent.b, 0.30)
+    readonly property color glazeHover: Qt.rgba(
+        accent.r, accent.g, accent.b, 0.16)
     readonly property real secondaryOpacity: 0.72
     readonly property int refreshMinutes: plasmoid.configuration.refreshMinutes || 5
     readonly property string compactMode: plasmoid.configuration.compactMode || "today"
@@ -385,7 +405,7 @@ PlasmoidItem {
         repeat: true
         triggeredOnStart: true
         onTriggered: musicExecutable.connectSource(
-            "P=$(playerctl -p spotify metadata --format '{{playerName}}\t{{status}}\t{{title}}\t{{artist}}\t{{mpris:artUrl}}\t{{mpris:length}}' 2>/dev/null | head -1); [ -z \"$P\" ] && P=$(playerctl metadata --format '{{playerName}}\t{{status}}\t{{title}}\t{{artist}}\t{{mpris:artUrl}}\t{{mpris:length}}' 2>/dev/null | head -1); [ -n \"$P\" ] && printf '%s\t%s\n' \"$P\" \"$(playerctl -p spotify position 2>/dev/null || playerctl position 2>/dev/null)\"")
+            "# " + Date.now() + "\nP=$(playerctl -p spotify metadata --format '{{playerName}}\t{{status}}\t{{title}}\t{{artist}}\t{{mpris:artUrl}}\t{{mpris:length}}' 2>/dev/null | head -1); [ -z \"$P\" ] && P=$(playerctl metadata --format '{{playerName}}\t{{status}}\t{{title}}\t{{artist}}\t{{mpris:artUrl}}\t{{mpris:length}}' 2>/dev/null | head -1); [ -n \"$P\" ] && printf '%s\t%s\n' \"$P\" \"$(playerctl -p \"$(printf %s \"$P\" | cut -f1)\" position 2>/dev/null || playerctl position 2>/dev/null)\"")
     }
 
     Timer {
@@ -499,30 +519,32 @@ PlasmoidItem {
             id: pill
             anchors.fill: parent
             radius: height / 2
-            color: "#000000"
+            color: root.frostColor
             border.width: 1
-            border.color: Qt.rgba(1, 1, 1, 0.14)
+            border.color: root.frostBorder
             implicitWidth: Math.min(pillRow.implicitWidth + 40, 360)
             implicitHeight: Math.max(42, pillRow.implicitHeight + 6)
+            // Tokamak motion: spring without bounce. In Qt, a lower
+            // damping value comes to rest faster (more damping).
             Behavior on implicitWidth {
-                SpringAnimation { spring: 5.2; damping: 0.32; epsilon: 0.1 }
+                SpringAnimation { spring: 4.2; damping: 0.16; epsilon: 0.1 }
             }
             Behavior on implicitHeight {
-                SpringAnimation { spring: 5.2; damping: 0.32; epsilon: 0.1 }
+                SpringAnimation { spring: 4.2; damping: 0.16; epsilon: 0.1 }
             }
 
-            // Liquid Glass specular: top highlight fading down
+            // Frost specular: restrained top light, not a glossy slab.
             Rectangle {
                 anchors.fill: parent
                 radius: parent.radius
-                visible: (Plasmoid.configuration.glassIntensity || 0) > 0
+                visible: root.materialIntensity > 0
                 gradient: Gradient {
                     GradientStop { position: 0.0
                         color: Qt.rgba(1, 1, 1,
-                            0.38 * (Plasmoid.configuration.glassIntensity || 60) / 100) }
+                            0.22 * root.materialIntensity) }
                     GradientStop { position: 0.45
                         color: Qt.rgba(1, 1, 1,
-                            0.10 * (Plasmoid.configuration.glassIntensity || 60) / 100) }
+                            0.06 * root.materialIntensity) }
                     GradientStop { position: 0.75; color: "transparent" }
                 }
             }
@@ -531,9 +553,8 @@ PlasmoidItem {
                 anchors.horizontalCenter: parent.horizontalCenter
                 width: parent.width * 0.72
                 height: 1
-                visible: (Plasmoid.configuration.glassIntensity || 0) > 0
-                color: Qt.rgba(1, 1, 1,
-                    0.55 * (Plasmoid.configuration.glassIntensity || 60) / 100)
+                visible: root.materialIntensity > 0
+                color: Qt.rgba(1, 1, 1, 0.38 * root.materialIntensity)
             }
 
             RowLayout {
@@ -607,7 +628,8 @@ PlasmoidItem {
             implicitHeight: 64
             Rectangle {
                 anchors.fill: parent
-                color: "#000000"
+                // Music page keeps its approved pure-black surface.
+                color: root.panelMode === 1 ? "#000000" : root.frostColor
             }
             RowLayout {
                 anchors.fill: parent
@@ -673,12 +695,33 @@ PlasmoidItem {
                             checkable: true
                             checked: root.panelMode === index
                             flat: true
-                            Layout.minimumHeight: 32
+                            // Veil adaptation: inactive controls recede.
+                            opacity: checked || hovered ? 1 : 0.82
+                            Layout.minimumHeight: 36
                             background: Rectangle {
-                                radius: 8
-                                color: parent.checked
-                                    ? Qt.rgba(1, 1, 1, 0.15)
-                                    : "transparent"
+                                id: modeGlaze
+                                radius: 10
+                                color: parent.checked ? root.glazeChecked
+                                    : parent.hovered ? root.glazeHover
+                                    : Qt.rgba(1, 1, 1, 0.04)
+                                border.width: 1
+                                border.color: parent.checked
+                                    ? Qt.rgba(root.accent.r, root.accent.g,
+                                              root.accent.b,
+                                              0.25 + 0.35 * root.materialIntensity)
+                                    : Qt.rgba(1, 1, 1, 0.08)
+                                Rectangle {
+                                    anchors.top: parent.top
+                                    anchors.left: parent.left
+                                    anchors.right: parent.right
+                                    anchors.topMargin: 1
+                                    anchors.leftMargin: 10
+                                    anchors.rightMargin: 10
+                                    height: 1
+                                    color: Qt.rgba(1, 1, 1,
+                                        (modeGlaze.parent.checked ? 0.35 : 0.12)
+                                        * root.materialIntensity)
+                                }
                             }
                             onClicked: { root.clickFeedback(); root.panelMode = index; }
                         }
@@ -705,24 +748,45 @@ PlasmoidItem {
 
         Rectangle {
             anchors.fill: parent
-            color: "#000000"
+            // Frost for Token; approved pure black for Music.
+            color: root.panelMode === 1 ? "#000000" : root.frostColor
             radius: 36
             border.width: 1
-            border.color: Qt.rgba(1, 1, 1,
-                0.22 * (Plasmoid.configuration.glassIntensity || 60) / 100)
+            border.color: root.panelMode === 1
+                ? Qt.rgba(1, 1, 1, 0.22 * root.materialIntensity)
+                : root.frostBorder
             Rectangle {
                 anchors.fill: parent
                 radius: 36
-                visible: (Plasmoid.configuration.glassIntensity || 0) > 0
+                visible: root.materialIntensity > 0
                 gradient: Gradient {
                     GradientStop { position: 0.0
                         color: Qt.rgba(1, 1, 1,
-                            0.20 * (Plasmoid.configuration.glassIntensity || 60) / 100) }
+                            0.14 * root.materialIntensity) }
                     GradientStop { position: 0.28
                         color: Qt.rgba(1, 1, 1,
-                            0.05 * (Plasmoid.configuration.glassIntensity || 60) / 100) }
+                            0.04 * root.materialIntensity) }
                     GradientStop { position: 0.55; color: "transparent" }
                 }
+            }
+        }
+
+        Image {
+            anchors.fill: parent
+            visible: root.panelMode === 1 && root.nowPlaying !== null
+                && root.nowPlaying.art
+            source: root.nowPlaying ? root.nowPlaying.art : ""
+            fillMode: Image.PreserveAspectCrop
+            opacity: 0.38
+            smooth: true
+        }
+        Rectangle {
+            anchors.fill: parent
+            visible: root.panelMode === 1 && root.nowPlaying !== null
+                && root.nowPlaying.art
+            gradient: Gradient {
+                GradientStop { position: 0.0; color: Qt.rgba(0, 0, 0, 0.45) }
+                GradientStop { position: 1.0; color: Qt.rgba(0, 0, 0, 0.88) }
             }
         }
 
@@ -933,7 +997,7 @@ PlasmoidItem {
                                     }
                                     ctx.beginPath();
                                     ctx.arc(cx, cy, r * 0.58, 0, Math.PI * 2);
-                                    ctx.fillStyle = "rgba(24,34,56,0.85)";
+                                    ctx.fillStyle = "rgba(29,33,41,0.94)";
                                     ctx.fill();
                                 }
                                 Connections {
@@ -1070,8 +1134,35 @@ PlasmoidItem {
                                 text: modelData
                                 checkable: true
                                 checked: root.rankTab === index
+                                flat: true
+                                opacity: checked || hovered ? 1 : 0.82
                                 Layout.fillWidth: true
-                                Layout.minimumHeight: 40
+                                Layout.minimumHeight: 44
+                                background: Rectangle {
+                                    id: rankGlaze
+                                    radius: 10
+                                    color: parent.checked ? root.glazeChecked
+                                        : parent.hovered ? root.glazeHover
+                                        : Qt.rgba(1, 1, 1, 0.04)
+                                    border.width: 1
+                                    border.color: parent.checked
+                                        ? Qt.rgba(root.accent.r, root.accent.g,
+                                                  root.accent.b,
+                                                  0.25 + 0.35 * root.materialIntensity)
+                                        : Qt.rgba(1, 1, 1, 0.08)
+                                    Rectangle {
+                                        anchors.top: parent.top
+                                        anchors.left: parent.left
+                                        anchors.right: parent.right
+                                        anchors.topMargin: 1
+                                        anchors.leftMargin: 12
+                                        anchors.rightMargin: 12
+                                        height: 1
+                                        color: Qt.rgba(1, 1, 1,
+                                            (rankGlaze.parent.checked ? 0.35 : 0.12)
+                                            * root.materialIntensity)
+                                    }
+                                }
                                 onClicked: { root.clickFeedback(); root.rankTab = index; }
                             }
                         }
@@ -1123,8 +1214,9 @@ PlasmoidItem {
                                     radius: 3
                                     gradient: Gradient {
                                         orientation: Gradient.Horizontal
-                                        GradientStop { position: 0; color: "#6c5ce7" }
-                                        GradientStop { position: 1; color: "#3d8bfd" }
+                                        GradientStop { position: 0; color: root.accent }
+                                        GradientStop { position: 1
+                                            color: Qt.lighter(root.accent, 1.35) }
                                     }
                                     Behavior on width {
                                         NumberAnimation {
@@ -1389,6 +1481,18 @@ PlasmoidItem {
                             font.pixelSize: index === cur ? 18 : 15
                             color: index === cur
                                 ? "#ffffff" : Qt.rgba(1, 1, 1, 0.3)
+                            MouseArea {
+                                anchors.fill: parent
+                                cursorShape: Qt.PointingHandCursor
+                                onClicked: {
+                                    root.clickFeedback();
+                                    root.localPosition = modelData.time;
+                                    musicExecutable.connectSource(
+                                        "# seek " + Date.now() + "\n"
+                                        + "playerctl position "
+                                        + modelData.time.toFixed(2));
+                                }
+                            }
                         }
                     }
                 }

@@ -7,12 +7,13 @@
 以及 Codex 的 5 小時／每週額度百分比。
 
 架構：**Rust 後端**（`rust/src/main.rs`，單一 binary）負責讀紀錄、算排行、查 API；
-Plasma panel 本體依 KDE 規範是 QML plasmoid 殼，介面遵循 Apple HIG（見 `DESIGN.md`）。
+Plasma panel 本體依 KDE 規範是 QML plasmoid 殼，介面遵循 Apple HIG 硬門檻
+與 Tokamak 材質分工（Frost／Pastel／Glaze，見 `DESIGN.md`）。
 
 ## 安裝
 
 ```bash
-sudo apt install ./tokensteve_0.30.0_amd64.deb
+sudo apt install ./tokensteve_0.32.0_amd64.deb
 ```
 
 裝完後：右鍵 panel →「新增 Widget」→ 搜尋「TokenSteve」→ 拖到 panel。
