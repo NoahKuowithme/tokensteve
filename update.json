@@ -1,6 +1,6 @@
 {
-  "version": "0.26.1",
-  "deb_url": "https://api.github.com/repos/NoahKuowithme/tokensteve/contents/dist/tokensteve_0.26.1_amd64.deb.b64",
-  "sha256": "31f8128eb493e68cb0ab268ff4fcae556f1f93520823d007ce018c475a14aaa1",
-  "notes": "ping 改讀 auth.json provider"
+  "version": "0.26.2",
+  "deb_url": "https://api.github.com/repos/NoahKuowithme/tokensteve/contents/dist/tokensteve_0.26.2_amd64.deb.b64",
+  "sha256": "7060b5ba3ad46fc936b37e325a41e1686dfe2ae9b93fc39a1a6f738db845ee1a",
+  "notes": "ping provider 對照補齊"
 }

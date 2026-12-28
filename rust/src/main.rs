@@ -16,7 +16,7 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::time::{SystemTime, UNIX_EPOCH};
 
-const VERSION: &str = "0.26.1";
+const VERSION: &str = "0.26.2";
 const CACHE_VERSION: u64 = 1;
 const PERIODS: [&str; 3] = ["today", "7d", "30d"];
 const PERIOD_LIMITS: [i64; 3] = [0, 6, 29];
@@ -2535,6 +2535,8 @@ fn ping_providers() -> i32 {
             ("huggingface", "https://router.huggingface.co/v1"),
             ("opencode", "https://opencode.ai/zen/v1"),
             ("github-copilot", "https://api.githubcopilot.com"),
+            ("cloudflare", "https://api.cloudflare.com/client/v4"),
+            ("linear", "https://api.linear.app"),
         ];
         for path in [format!("{home}/.local/share/opencode/auth.json"),
                      format!("{home}/.config/opencode/auth.json")] {
@@ -2545,7 +2547,7 @@ fn ping_providers() -> i32 {
                             let key = entry.get("key")
                                 .and_then(|k| k.as_str()).unwrap_or("");
                             let base = known.iter()
-                                .find(|(k, _)| k == id)
+                                .find(|(k, _)| k.eq_ignore_ascii_case(id))
                                 .map(|(_, b)| *b).unwrap_or("");
                             auth_providers.push((
                                 id.clone(), base.to_string(), key.to_string()));
