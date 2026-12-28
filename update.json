@@ -1,6 +1,6 @@
 {
-  "version": "0.32.2",
-  "deb_url": "https://api.github.com/repos/NoahKuowithme/tokensteve/contents/dist/tokensteve_0.32.2_amd64.deb.b64",
-  "sha256": "6afe5762ad8bf6d6d2111bb1651b65b3cbba5ff11a80ce6038a2f7b011e2413d",
-  "notes": "進度條熱區、音樂面板加高、封面邊框"
+  "version": "0.32.3",
+  "deb_url": "https://api.github.com/repos/NoahKuowithme/tokensteve/contents/dist/tokensteve_0.32.3_amd64.deb.b64",
+  "sha256": "5cc822fb28c53d5ccd37724887f8ece103e844197ef73eca65a02288936e0d1f",
+  "notes": "面板可調整大小"
 }

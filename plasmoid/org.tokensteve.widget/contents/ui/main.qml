@@ -621,10 +621,8 @@ PlasmoidItem {
     fullRepresentation: PlasmaExtras.Representation {
         Layout.preferredWidth: root.panelMode === 1 ? 760 : Kirigami.Units.gridUnit * 38
         Layout.preferredHeight: root.panelMode === 1 ? 336 : Kirigami.Units.gridUnit * 46
-        Layout.minimumWidth: Layout.preferredWidth
-        Layout.maximumWidth: Layout.preferredWidth
-        Layout.minimumHeight: Layout.preferredHeight
-        Layout.maximumHeight: Layout.preferredHeight
+        Layout.minimumWidth: Kirigami.Units.gridUnit * 24
+        Layout.minimumHeight: Kirigami.Units.gridUnit * 16
 
         header: Item {
             implicitHeight: 64
