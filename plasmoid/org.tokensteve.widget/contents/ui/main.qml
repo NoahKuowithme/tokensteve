@@ -263,6 +263,19 @@ PlasmoidItem {
         }).map(function (p) { return p.name; }).join("、");
     }
 
+    function pctColor(pct) {
+        if (pct >= 90) return "#ff453a";
+        if (pct >= 75) return "#ff9f0a";
+        if (pct >= 50) return "#ffd60a";
+        if (pct >= 25) return "#a6e22e";
+        return "#30d158";
+    }
+    function compactPct() {
+        var codex = providerById("codex");
+        if (codex && codex.rate_limits && codex.rate_limits.length > 0)
+            return codex.rate_limits[0].used_percent;
+        return -1;
+    }
     function compactText() {
         if (!root.report) return "…";
         var mode = root.compactMode;
@@ -544,7 +557,8 @@ PlasmoidItem {
                 PlasmaComponents.Label {
                     visible: root.nowPlaying !== null
                     text: root.compactText()
-                    color: "#ffd23d"
+                    color: root.compactPct() >= 0
+                        ? root.pctColor(root.compactPct()) : "#ffd23d"
                     font.bold: true
                     font.pointSize: Kirigami.Theme.smallFont.pointSize
                 }
@@ -956,11 +970,7 @@ PlasmoidItem {
                                 PlasmaComponents.Label {
                                     text: Math.round(modelData.used_percent) + "%"
                                     font.bold: true
-                                    color: modelData.used_percent >= 90
-                                        ? Kirigami.Theme.negativeTextColor
-                                        : modelData.used_percent >= 70
-                                            ? Kirigami.Theme.neutralTextColor
-                                            : Kirigami.Theme.textColor
+                                    color: root.pctColor(modelData.used_percent)
                                 }
                             }
                             PlasmaComponents.Label {
@@ -992,9 +1002,7 @@ PlasmoidItem {
                                         * Math.min(1, modelData.used_percent / 100)
                                     height: parent.height
                                     radius: 3
-                                    color: modelData.used_percent >= 90
-                                        ? Kirigami.Theme.negativeTextColor
-                                        : root.accent
+                                    color: root.pctColor(modelData.used_percent)
                                 }
                             }
                         }

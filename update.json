@@ -1,6 +1,6 @@
 {
-  "version": "0.27.2",
-  "deb_url": "https://api.github.com/repos/NoahKuowithme/tokensteve/contents/dist/tokensteve_0.27.2_amd64.deb.b64",
-  "sha256": "b50ae2dab0b01c54aa01207cb192f8692cd3a0596ade531349dbebe5fa9ff56c",
-  "notes": "ping 過濾 mcp 憑證列"
+  "version": "0.28.0",
+  "deb_url": "https://api.github.com/repos/NoahKuowithme/tokensteve/contents/dist/tokensteve_0.28.0_amd64.deb.b64",
+  "sha256": "e3c26b4a11e3e99570040c726951283de1ef0944104dd5587773c8a4f32f2c21",
+  "notes": "百分比依用量變色"
 }
