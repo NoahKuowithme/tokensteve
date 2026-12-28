@@ -1,6 +1,6 @@
 {
-  "version": "0.32.9",
-  "deb_url": "https://api.github.com/repos/NoahKuowithme/tokensteve/contents/dist/tokensteve_0.32.9_amd64.deb.b64",
-  "sha256": "26473401f6959bd7f36cfb3fdbded138711c442cf6941d1822894700e149f3b5",
-  "notes": "segmented 玻璃按鈕"
+  "version": "0.32.10",
+  "deb_url": "https://api.github.com/repos/NoahKuowithme/tokensteve/contents/dist/tokensteve_0.32.10_amd64.deb.b64",
+  "sha256": "5d2f63ed938c18f45ee8ee5a937532219113d1e54af9742309d337beed213e97",
+  "notes": "膠囊封面全高"
 }
