@@ -1,6 +1,6 @@
 {
-  "version": "0.29.0",
-  "deb_url": "https://api.github.com/repos/NoahKuowithme/tokensteve/contents/dist/tokensteve_0.29.0_amd64.deb.b64",
-  "sha256": "df00b8e0f1c42f3222480e2fa132ae51ef7a0fa661f466945cad56f124a8f7f8",
-  "notes": "Liquid Glass 反光與百分比變色"
+  "version": "0.30.0",
+  "deb_url": "https://api.github.com/repos/NoahKuowithme/tokensteve/contents/dist/tokensteve_0.30.0_amd64.deb.b64",
+  "sha256": "7a76226df7a503bb5319312ab96f3cf2f280a9144731a8f2b7691df91e7e5cc9",
+  "notes": "按鍵聲音回饋"
 }

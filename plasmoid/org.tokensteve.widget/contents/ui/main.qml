@@ -263,6 +263,12 @@ PlasmoidItem {
         }).map(function (p) { return p.name; }).join("、");
     }
 
+    function clickFeedback() {
+        if (Plasmoid.configuration.soundFeedback === false) return;
+        talkExecutable.connectSource(
+            "canberra-gtk-play -i button-pressed 2>/dev/null || "
+            + "paplay /usr/share/sounds/freedesktop/stereo/button-pressed.oga 2>/dev/null || true");
+    }
     function pctColor(pct) {
         if (pct >= 90) return "#ff453a";
         if (pct >= 75) return "#ff9f0a";
@@ -487,7 +493,7 @@ PlasmoidItem {
         Layout.minimumHeight: pill.implicitHeight
         Layout.preferredHeight: pill.implicitHeight
         Layout.maximumHeight: pill.implicitHeight
-        onClicked: root.expanded = !root.expanded
+        onClicked: { root.clickFeedback(); root.expanded = !root.expanded; }
 
         Rectangle {
             id: pill
@@ -615,7 +621,7 @@ PlasmoidItem {
                     MouseArea {
                         anchors.fill: parent
                         cursorShape: Qt.PointingHandCursor
-                        onClicked: root.steveTalk()
+                        onClicked: { root.clickFeedback(); root.steveTalk(); }
                     }
                     PlasmaComponents.ToolTip.text: i18n("點 Steve 跟她說話")
                     PlasmaComponents.ToolTip.visible: false
@@ -674,7 +680,7 @@ PlasmoidItem {
                                     ? Qt.rgba(1, 1, 1, 0.15)
                                     : "transparent"
                             }
-                            onClicked: root.panelMode = index
+                            onClicked: { root.clickFeedback(); root.panelMode = index; }
                         }
                     }
                 }
@@ -690,7 +696,7 @@ PlasmoidItem {
                     display: PlasmaComponents.AbstractButton.IconOnly
                     Layout.preferredWidth: 44
                     Layout.preferredHeight: 44
-                    onClicked: root.refresh(true)
+                    onClicked: { root.clickFeedback(); root.refresh(true); }
                     PlasmaComponents.ToolTip.text: text
                     PlasmaComponents.ToolTip.visible: hovered
                 }
@@ -1066,7 +1072,7 @@ PlasmoidItem {
                                 checked: root.rankTab === index
                                 Layout.fillWidth: true
                                 Layout.minimumHeight: 40
-                                onClicked: root.rankTab = index
+                                onClicked: { root.clickFeedback(); root.rankTab = index; }
                             }
                         }
                     }
@@ -1332,8 +1338,8 @@ PlasmoidItem {
                             flat: true
                             Layout.preferredWidth: 64
                             Layout.preferredHeight: 64
-                            onClicked: musicExecutable.connectSource(
-                                "playerctl previous")
+                            onClicked: { root.clickFeedback(); musicExecutable.connectSource(
+                                "playerctl previous"); }
                         }
                         PlasmaComponents.ToolButton {
                             icon.name: root.nowPlaying
@@ -1342,16 +1348,16 @@ PlasmoidItem {
                             flat: true
                             Layout.preferredWidth: 72
                             Layout.preferredHeight: 72
-                            onClicked: musicExecutable.connectSource(
-                                "playerctl play-pause")
+                            onClicked: { root.clickFeedback(); musicExecutable.connectSource(
+                                "playerctl play-pause"); }
                         }
                         PlasmaComponents.ToolButton {
                             icon.name: "media-skip-forward"
                             flat: true
                             Layout.preferredWidth: 64
                             Layout.preferredHeight: 64
-                            onClicked: musicExecutable.connectSource(
-                                "playerctl next")
+                            onClicked: { root.clickFeedback(); musicExecutable.connectSource(
+                                "playerctl next"); }
                         }
                     }
                 }

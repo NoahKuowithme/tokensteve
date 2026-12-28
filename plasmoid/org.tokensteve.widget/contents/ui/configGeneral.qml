@@ -11,6 +11,7 @@ Kirigami.FormLayout {
     property alias cfg_animateSteve: animateSteveCheck.checked
     property alias cfg_voiceSteve: voiceSteveCheck.checked
     property alias cfg_notifyRefill: notifyRefillCheck.checked
+    property alias cfg_soundFeedback: soundFeedbackCheck.checked
     property string cfg_compactMode: "today"
     property string cfg_theme: "black"
     property string cfg_petMode: "auto"
@@ -120,5 +121,11 @@ Kirigami.FormLayout {
         Kirigami.FormData.label: i18n("API key:")
         text: i18n("執行 tokensteve --init-config 後編輯\n~/.config/tokensteve/config.json")
         wrapMode: Text.WordWrap
+    }
+
+    QQC2.CheckBox {
+        id: soundFeedbackCheck
+        Kirigami.FormData.label: i18n("按鍵聲音回饋:")
+        text: i18n("點擊播放提示音")
     }
 }

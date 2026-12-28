@@ -41,6 +41,10 @@
       <label>Liquid Glass specular intensity 0-100</label>
       <default>60</default>
     </entry>
+    <entry name="soundFeedback" type="Bool">
+      <label>Play click sound on button presses</label>
+      <default>true</default>
+    </entry>
     <entry name="animateSteve" type="Bool">
       <label>Animate Steve in the panel</label>
       <default>true</default>
