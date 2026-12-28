@@ -17,6 +17,8 @@ import org.kde.plasma.plasma5support as Plasma5Support
 PlasmoidItem {
     id: root
     Plasmoid.backgroundHints: PlasmaCore.Types.NoBackground
+    Layout.fillHeight: true
+    Layout.fillWidth: false
 
     property var report: null
     property bool loading: false
@@ -562,8 +564,8 @@ PlasmoidItem {
                 anchors.centerIn: parent
                 spacing: 10
                 Rectangle {
-                    Layout.preferredWidth: Math.max(20, pill.height - 12)
-                    Layout.preferredHeight: Math.max(20, pill.height - 12)
+                    Layout.preferredWidth: Math.max(20, pill.height - 4)
+                    Layout.preferredHeight: Math.max(20, pill.height - 4)
                     radius: 8
                     clip: true
                     color: "transparent"
