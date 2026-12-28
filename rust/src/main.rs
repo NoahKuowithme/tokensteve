@@ -16,7 +16,7 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::time::{SystemTime, UNIX_EPOCH};
 
-const VERSION: &str = "0.26.0";
+const VERSION: &str = "0.26.1";
 const CACHE_VERSION: u64 = 1;
 const PERIODS: [&str; 3] = ["today", "7d", "30d"];
 const PERIOD_LIMITS: [i64; 3] = [0, 6, 29];
@@ -2512,11 +2512,55 @@ fn ping_providers() -> i32 {
         println!("找不到或讀不懂 ~/.config/opencode/opencode.jsonc");
         return 1;
     };
-    let providers = config.get("provider").and_then(|v| v.as_object());
-    let Some(providers) = providers else {
-        println!("OpenCode 設定裡沒有 provider 區塊");
-        return 1;
-    };
+    let empty = serde_json::Map::new();
+    let providers = config.get("provider").and_then(|v| v.as_object())
+        .unwrap_or(&empty);
+    // Fallback: providers logged in via `opencode auth login` live in
+    // ~/.local/share/opencode/auth.json, keyed by provider id.
+    let mut auth_providers: Vec<(String, String, String)> = Vec::new();
+    if providers.is_empty() {
+        let known: &[(&str, &str)] = &[
+            ("nvidia", "https://integrate.api.nvidia.com/v1"),
+            ("openrouter", "https://openrouter.ai/api/v1"),
+            ("deepseek", "https://api.deepseek.com"),
+            ("openai", "https://api.openai.com/v1"),
+            ("anthropic", "https://api.anthropic.com"),
+            ("google", "https://generativelanguage.googleapis.com"),
+            ("groq", "https://api.groq.com/openai/v1"),
+            ("xai", "https://api.x.ai/v1"),
+            ("mistral", "https://api.mistral.ai/v1"),
+            ("together", "https://api.together.xyz/v1"),
+            ("fireworks", "https://api.fireworks.ai/inference/v1"),
+            ("cerebras", "https://api.cerebras.ai/v1"),
+            ("huggingface", "https://router.huggingface.co/v1"),
+            ("opencode", "https://opencode.ai/zen/v1"),
+            ("github-copilot", "https://api.githubcopilot.com"),
+        ];
+        for path in [format!("{home}/.local/share/opencode/auth.json"),
+                     format!("{home}/.config/opencode/auth.json")] {
+            if let Ok(text) = std::fs::read_to_string(&path) {
+                if let Ok(v) = serde_json::from_str::<Value>(&text) {
+                    if let Some(obj) = v.as_object() {
+                        for (id, entry) in obj {
+                            let key = entry.get("key")
+                                .and_then(|k| k.as_str()).unwrap_or("");
+                            let base = known.iter()
+                                .find(|(k, _)| k == id)
+                                .map(|(_, b)| *b).unwrap_or("");
+                            auth_providers.push((
+                                id.clone(), base.to_string(), key.to_string()));
+                        }
+                    }
+                }
+                if !auth_providers.is_empty() { break; }
+            }
+        }
+        if auth_providers.is_empty() {
+            println!("設定檔沒有 provider 區塊，auth.json 也找不到登入的 provider");
+            println!("先跑 opencode auth list 看你登入了哪些");
+            return 1;
+        }
+    }
     println!("OpenCode provider 連線檢查（每個最多等 6 秒）");
     println!("{:<24} {:<10} {:<8} {}", "provider", "狀態", "耗時", "baseURL");
     for (name, spec) in providers {
@@ -2531,6 +2575,37 @@ fn ping_providers() -> i32 {
             .and_then(|v| v.as_str()).unwrap_or("").to_string();
         if let Some(var) = key.strip_prefix("{env:").and_then(|v| v.strip_suffix('}')) {
             key = std::env::var(var).unwrap_or_default();
+        }
+        let url = format!("{}/models", base.trim_end_matches('/'));
+        let mut cmd = std::process::Command::new("curl");
+        cmd.args(["-s", "-o", "/dev/null", "-m", "6",
+                  "-w", "%{http_code} %{time_total}"]);
+        if !key.is_empty() {
+            cmd.args(["-H", &format!("Authorization: Bearer {key}")]);
+        }
+        cmd.arg(&url);
+        match cmd.output() {
+            Ok(out) => {
+                let text = String::from_utf8_lossy(&out.stdout).to_string();
+                let mut parts = text.split_whitespace();
+                let code = parts.next().unwrap_or("000");
+                let secs = parts.next().unwrap_or("-");
+                let status = match code {
+                    "200" => "OK",
+                    "401" | "403" => "key 問題",
+                    "000" => "連不上/逾時",
+                    _ => "有回應",
+                };
+                println!("{:<24} {:<10} {:<8} {}", name, status,
+                         format!("{secs}s"), base);
+            }
+            Err(e) => println!("{:<24} {:<10} {:<8} {}", name, "錯誤", "-", e),
+        }
+    }
+    for (name, base, key) in &auth_providers {
+        if base.is_empty() {
+            println!("{:<24} {:<10} {:<8} {}", name, "未知", "-", "(不知 baseURL，跳過)");
+            continue;
         }
         let url = format!("{}/models", base.trim_end_matches('/'));
         let mut cmd = std::process::Command::new("curl");
