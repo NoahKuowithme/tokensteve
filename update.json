@@ -1,6 +1,6 @@
 {
-  "version": "0.32.15",
-  "deb_url": "https://api.github.com/repos/NoahKuowithme/tokensteve/contents/dist/tokensteve_0.32.15_amd64.deb.b64",
-  "sha256": "18d7477f47562ddd3039695a6f7343ff7e1d69c3e3ddd5bea37829fcf943b088",
-  "notes": "32px panel 內最大化膠囊封面"
+  "version": "0.32.16",
+  "deb_url": "https://api.github.com/repos/NoahKuowithme/tokensteve/contents/dist/tokensteve_0.32.16_amd64.deb.b64",
+  "sha256": "ce44a27012ea39da780363d6f5b637371e93ab42e6b95266d53d0c2d71ddee24",
+  "notes": "歌詞過渡與反光、切歌淡入"
 }

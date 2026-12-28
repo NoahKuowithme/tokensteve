@@ -1534,6 +1534,25 @@ PlasmoidItem {
                             font.pixelSize: (index === cur ? 18 : 15) * root.uiScale
                             color: index === cur
                                 ? "#ffffff" : Qt.rgba(1, 1, 1, 0.3)
+                            opacity: index === cur ? 1
+                                : Math.max(0.35, 1 - Math.abs(index - cur) * 0.22)
+                            scale: index === cur ? 1.03 : 1
+                            transformOrigin: Item.Left
+                            style: index === cur ? Text.Outline : Text.Normal
+                            styleColor: Qt.rgba(1, 1, 1,
+                                0.55 * root.materialIntensity)
+                            Behavior on opacity {
+                                NumberAnimation { duration: 350
+                                    easing.type: Easing.OutCubic }
+                            }
+                            Behavior on scale {
+                                NumberAnimation { duration: 350
+                                    easing.type: Easing.OutCubic }
+                            }
+                            Behavior on font.pixelSize {
+                                NumberAnimation { duration: 350
+                                    easing.type: Easing.OutCubic }
+                            }
                             MouseArea {
                                 anchors.fill: parent
                                 cursorShape: Qt.PointingHandCursor
