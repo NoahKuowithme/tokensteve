@@ -37,6 +37,10 @@
       <label>SWARM IT level: off, normal, swarm or insane</label>
       <default>normal</default>
     </entry>
+    <entry name="glassIntensity" type="Int">
+      <label>Liquid Glass specular intensity 0-100</label>
+      <default>60</default>
+    </entry>
     <entry name="animateSteve" type="Bool">
       <label>Animate Steve in the panel</label>
       <default>true</default>

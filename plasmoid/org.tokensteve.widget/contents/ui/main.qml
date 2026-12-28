@@ -505,6 +505,31 @@ PlasmoidItem {
                 SpringAnimation { spring: 5.2; damping: 0.32; epsilon: 0.1 }
             }
 
+            // Liquid Glass specular: top highlight fading down
+            Rectangle {
+                anchors.fill: parent
+                radius: parent.radius
+                visible: (Plasmoid.configuration.glassIntensity || 0) > 0
+                gradient: Gradient {
+                    GradientStop { position: 0.0
+                        color: Qt.rgba(1, 1, 1,
+                            0.38 * (Plasmoid.configuration.glassIntensity || 60) / 100) }
+                    GradientStop { position: 0.45
+                        color: Qt.rgba(1, 1, 1,
+                            0.10 * (Plasmoid.configuration.glassIntensity || 60) / 100) }
+                    GradientStop { position: 0.75; color: "transparent" }
+                }
+            }
+            Rectangle {
+                anchors.top: parent.top
+                anchors.horizontalCenter: parent.horizontalCenter
+                width: parent.width * 0.72
+                height: 1
+                visible: (Plasmoid.configuration.glassIntensity || 0) > 0
+                color: Qt.rgba(1, 1, 1,
+                    0.55 * (Plasmoid.configuration.glassIntensity || 60) / 100)
+            }
+
             RowLayout {
                 id: pillRow
                 anchors.centerIn: parent
@@ -676,6 +701,23 @@ PlasmoidItem {
             anchors.fill: parent
             color: "#000000"
             radius: 36
+            border.width: 1
+            border.color: Qt.rgba(1, 1, 1,
+                0.22 * (Plasmoid.configuration.glassIntensity || 60) / 100)
+            Rectangle {
+                anchors.fill: parent
+                radius: 36
+                visible: (Plasmoid.configuration.glassIntensity || 0) > 0
+                gradient: Gradient {
+                    GradientStop { position: 0.0
+                        color: Qt.rgba(1, 1, 1,
+                            0.20 * (Plasmoid.configuration.glassIntensity || 60) / 100) }
+                    GradientStop { position: 0.28
+                        color: Qt.rgba(1, 1, 1,
+                            0.05 * (Plasmoid.configuration.glassIntensity || 60) / 100) }
+                    GradientStop { position: 0.55; color: "transparent" }
+                }
+            }
         }
 
         Flickable {

@@ -15,6 +15,7 @@ Kirigami.FormLayout {
     property string cfg_theme: "black"
     property string cfg_petMode: "auto"
     property string cfg_swarmLevel: "normal"
+    property alias cfg_glassIntensity: glassSlider.value
 
     QQC2.SpinBox {
         id: refreshSpin
@@ -51,6 +52,14 @@ Kirigami.FormLayout {
         ]
         Component.onCompleted: currentIndex = indexOfValue(page.cfg_theme)
         onActivated: page.cfg_theme = currentValue
+    }
+
+    QQC2.Slider {
+        id: glassSlider
+        Kirigami.FormData.label: i18n("Liquid Glass 反光強度:")
+        from: 0
+        to: 100
+        stepSize: 5
     }
 
     QQC2.ComboBox {
