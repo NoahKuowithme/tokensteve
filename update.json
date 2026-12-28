@@ -1,6 +1,6 @@
 {
-  "version": "0.27.0",
-  "deb_url": "https://api.github.com/repos/NoahKuowithme/tokensteve/contents/dist/tokensteve_0.27.0_amd64.deb.b64",
-  "sha256": "1c6209e4f723e409007969322159fcd593506b08d91abde4d7cb3172002189d4",
-  "notes": "首次啟動設定引導"
+  "version": "0.27.1",
+  "deb_url": "https://api.github.com/repos/NoahKuowithme/tokensteve/contents/dist/tokensteve_0.27.1_amd64.deb.b64",
+  "sha256": "7503d24d91ae2859b08edd1bb2ab1e8ae76f2fe9152a36dadacff549cc866f21",
+  "notes": "ping 改讀 OpenCode DB credential 表"
 }

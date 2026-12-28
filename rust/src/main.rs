@@ -16,7 +16,7 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::time::{SystemTime, UNIX_EPOCH};
 
-const VERSION: &str = "0.27.0";
+const VERSION: &str = "0.27.1";
 const CACHE_VERSION: u64 = 1;
 const PERIODS: [&str; 3] = ["today", "7d", "30d"];
 const PERIOD_LIMITS: [i64; 3] = [0, 6, 29];
@@ -2561,7 +2561,37 @@ fn ping_providers() -> i32 {
             }
         }
         if auth_providers.is_empty() {
-            println!("設定檔沒有 provider 區塊，auth.json 也找不到登入的 provider");
+            // Newer OpenCode stores credentials in its DB credential table.
+            let db = format!("{home}/.local/share/opencode/opencode.db");
+            if let Ok(out) = std::process::Command::new("sqlite3")
+                .args(["-readonly", "-json", &db,
+                       "SELECT integration_id, label, value FROM credential"])
+                .output()
+            {
+                if let Ok(rows) = serde_json::from_slice::<Vec<Value>>(&out.stdout) {
+                    for row in rows {
+                        let id = row.get("integration_id")
+                            .and_then(|v| v.as_str()).unwrap_or("");
+                        let value = row.get("value")
+                            .and_then(|v| v.as_str()).unwrap_or("");
+                        // value may be JSON {key:...} or the raw key
+                        let key = serde_json::from_str::<Value>(value).ok()
+                            .and_then(|v| v.get("key")
+                                .and_then(|k| k.as_str()).map(|k| k.to_string()))
+                            .unwrap_or_else(|| value.to_string());
+                        let base = known.iter()
+                            .find(|(k, _)| k.eq_ignore_ascii_case(id))
+                            .map(|(_, b)| *b).unwrap_or("");
+                        if !id.is_empty() {
+                            auth_providers.push((
+                                id.to_string(), base.to_string(), key));
+                        }
+                    }
+                }
+            }
+        }
+        if auth_providers.is_empty() {
+            println!("設定檔沒有 provider 區塊，auth.json 與 DB 也找不到登入的 provider");
             println!("先跑 opencode auth list 看你登入了哪些");
             return 1;
         }
