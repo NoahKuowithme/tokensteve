@@ -680,6 +680,22 @@ PlasmoidItem {
                 spacing: 20
 
                 SteveCard {
+                    visible: root.report !== null && root.report.needs_setup
+                    PlasmaExtras.Heading { level: 3; text: i18n("首次設定") }
+                    PlasmaComponents.Label {
+                        text: i18n("還沒設定 API key 與更新通道，點下面開始，依序填入即可跳過。")
+                        wrapMode: Text.WordWrap
+                        Layout.fillWidth: true
+                        color: Qt.rgba(1, 1, 1, 0.7)
+                    }
+                    PlasmaComponents.Button {
+                        text: i18n("開始設定")
+                        onClicked: talkExecutable.connectSource(
+                            "konsole -e tokensteve --setup 2>/dev/null || xterm -e tokensteve --setup")
+                    }
+                }
+
+                SteveCard {
                     visible: root.speechText.length > 0
                     PlasmaComponents.Label {
                         text: "\u{1F4AC} " + root.speechText

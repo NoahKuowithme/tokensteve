@@ -16,7 +16,7 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::time::{SystemTime, UNIX_EPOCH};
 
-const VERSION: &str = "0.26.2";
+const VERSION: &str = "0.27.0";
 const CACHE_VERSION: u64 = 1;
 const PERIODS: [&str; 3] = ["today", "7d", "30d"];
 const PERIOD_LIMITS: [i64; 3] = [0, 6, 29];
@@ -1562,6 +1562,9 @@ fn collect(refresh: bool, use_api: bool, use_cache: bool) -> Value {
         "top_places": global_ranking(&providers, 1, grand),
         "top_sessions": global_ranking(&providers, 2, grand),
         "local": local_status(),
+        "needs_setup": !std::path::Path::new(&format!(
+            "{}/.config/tokensteve/config.json",
+            std::env::var("HOME").unwrap_or_default())).exists(),
     })
 }
 
