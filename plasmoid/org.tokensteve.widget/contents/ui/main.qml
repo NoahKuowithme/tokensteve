@@ -522,8 +522,9 @@ PlasmoidItem {
             color: root.frostColor
             border.width: 1
             border.color: root.frostBorder
-            implicitWidth: Math.min(pillRow.implicitWidth + 40, 360)
-            implicitHeight: Math.max(42, pillRow.implicitHeight + 6)
+            implicitWidth: Math.min(pillRow.implicitWidth + 40, root.toast ? 460 : 360)
+            implicitHeight: 44
+            clip: true
             // Tokamak motion: spring without bounce. In Qt, a lower
             // damping value comes to rest faster (more damping).
             Behavior on implicitWidth {
@@ -562,9 +563,9 @@ PlasmoidItem {
                 anchors.centerIn: parent
                 spacing: 10
                 Rectangle {
-                    Layout.preferredWidth: 32
-                    Layout.preferredHeight: 32
-                    radius: 9
+                    Layout.preferredWidth: 30
+                    Layout.preferredHeight: 30
+                    radius: 8
                     clip: true
                     color: "transparent"
                     Image {
@@ -583,7 +584,7 @@ PlasmoidItem {
                         : root.nowPlaying
                             ? root.nowPlaying.title : root.compactText()
                     elide: Text.ElideRight
-                    Layout.maximumWidth: root.toast ? 380 : 260
+                    Layout.maximumWidth: root.toast ? 300 : 260
                     font.pointSize: Kirigami.Theme.defaultFont.pointSize * 1.3
                     font.bold: true
                     color: "#ffffff"
@@ -1397,15 +1398,23 @@ PlasmoidItem {
                         MouseArea {
                             anchors.fill: parent
                             cursorShape: Qt.PointingHandCursor
-                            onClicked: function (mouse) {
+                            preventStealing: true
+                            onPressed: function (mouse) { seekTo(mouse.x, false); }
+                            onPositionChanged: function (mouse) {
+                                if (pressed) seekTo(mouse.x, false);
+                            }
+                            onReleased: function (mouse) { seekTo(mouse.x, true); }
+                            function seekTo(x, commit) {
+                                var mouse = { x: x };
                                 if (!root.nowPlaying
                                         || root.nowPlaying.length <= 0)
                                     return;
                                 var target = mouse.x / seekBar.width
                                     * root.nowPlaying.length;
                                 root.localPosition = target;
-                                musicExecutable.connectSource(
-                                    "playerctl position "
+                                if (commit) musicExecutable.connectSource(
+                                    "# seek " + Date.now() + "\n"
+                                    + "playerctl position "
                                     + target.toFixed(1));
                             }
                         }
