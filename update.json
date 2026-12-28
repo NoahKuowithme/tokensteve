@@ -1,6 +1,6 @@
 {
-  "version": "0.24.1",
-  "deb_url": "https://api.github.com/repos/NoahKuowithme/tokensteve/contents/dist/tokensteve_0.24.1_amd64.deb.b64",
-  "sha256": "f01674d26b94bfc1ab56d989d50162e0fa46a452997a7e1d3a636371c45077ff",
-  "notes": "修 QML 重複屬性"
+  "version": "0.24.2",
+  "deb_url": "https://api.github.com/repos/NoahKuowithme/tokensteve/contents/dist/tokensteve_0.24.2_amd64.deb.b64",
+  "sha256": "573a31f35d65e909503ddfd7a04499ca4e8f8d02f2ae8ea50a60fe8e01fe0323",
+  "notes": "膠囊寬度固定不被 panel 拉伸"
 }

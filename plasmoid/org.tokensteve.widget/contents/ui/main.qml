@@ -467,8 +467,13 @@ PlasmoidItem {
     }
 
     compactRepresentation: MouseArea {
+        Layout.fillWidth: false
         Layout.minimumWidth: pill.implicitWidth
+        Layout.preferredWidth: pill.implicitWidth
+        Layout.maximumWidth: pill.implicitWidth
         Layout.minimumHeight: pill.implicitHeight
+        Layout.preferredHeight: pill.implicitHeight
+        Layout.maximumHeight: pill.implicitHeight
         onClicked: root.expanded = !root.expanded
 
         Rectangle {
