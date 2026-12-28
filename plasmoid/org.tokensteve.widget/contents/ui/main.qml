@@ -1395,6 +1395,15 @@ PlasmoidItem {
                                 Layout.fillWidth: true
                             }
                             PlasmaComponents.Label {
+                                text: root.nowPlaying
+                                    ? (root.nowPlaying.player === "spotify"
+                                        ? "Spotify"
+                                        : root.nowPlaying.player) : ""
+                                font.family: "Inter, Noto Sans CJK TC, sans-serif"
+                                font.pixelSize: 11 * root.uiScale
+                                color: Qt.rgba(1, 1, 1, 0.4)
+                            }
+                            PlasmaComponents.Label {
                                 visible: false
                                 text: root.nowPlaying
                                     ? root.fmtTime(root.localPosition) + " / "
