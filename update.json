@@ -1,6 +1,6 @@
 {
-  "version": "0.32.10",
-  "deb_url": "https://api.github.com/repos/NoahKuowithme/tokensteve/contents/dist/tokensteve_0.32.10_amd64.deb.b64",
-  "sha256": "5d2f63ed938c18f45ee8ee5a937532219113d1e54af9742309d337beed213e97",
-  "notes": "膠囊封面全高"
+  "version": "0.32.11",
+  "deb_url": "https://api.github.com/repos/NoahKuowithme/tokensteve/contents/dist/tokensteve_0.32.11_amd64.deb.b64",
+  "sha256": "cdee1f50801ff00c534e27182879aa4dfb04be94253d3c1a30c16f6f85170cb4",
+  "notes": "長歌名膠囊伸長"
 }

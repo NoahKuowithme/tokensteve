@@ -523,7 +523,7 @@ PlasmoidItem {
             color: root.frostColor
             border.width: 1
             border.color: root.frostBorder
-            implicitWidth: Math.min(pillRow.implicitWidth + 40, root.toast ? 460 : 360)
+            implicitWidth: Math.min(pillRow.implicitWidth + 40, root.toast ? 460 : 640)
             implicitHeight: 44
             clip: true
             // Tokamak motion: spring without bounce. In Qt, a lower
@@ -585,7 +585,7 @@ PlasmoidItem {
                         : root.nowPlaying
                             ? root.nowPlaying.title : root.compactText()
                     elide: Text.ElideRight
-                    Layout.maximumWidth: root.toast ? 300 : 260
+                    Layout.maximumWidth: root.toast ? 300 : 480
                     font.pointSize: Kirigami.Theme.defaultFont.pointSize * 1.3
                     font.bold: true
                     color: "#ffffff"
