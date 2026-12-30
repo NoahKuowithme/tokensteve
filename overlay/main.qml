@@ -1,0 +1,1734 @@
+// TokenSteve overlay: standalone layer-shell window (top edge,
+// pure-black reflective capsule), full port of the plasmoid UI.
+// Layer: Top, AnchorTop, exclusionZone 0, no keyboard grab.
+import QtQuick
+import QtQuick.Window
+import "."
+import QtQuick.Layouts
+import org.kde.plasma.components 3.0 as PlasmaComponents
+import org.kde.plasma.extras as PlasmaExtras
+import org.kde.kirigami as Kirigami
+import org.kde.plasma.plasma5support as Plasma5Support
+import org.kde.layershell 1.0 as LayerShell
+import Qt5Compat.GraphicalEffects
+
+Window {
+    id: root
+    visible: true
+    color: "transparent"
+    flags: Qt.FramelessWindowHint
+    title: "TokenSteve"
+    // Window layer: layer-shell Top (above normal windows, below
+    // fullscreen/lock), anchored to top edge centre, no exclusive
+    // zone (does not push other windows), never grabs keyboard.
+    LayerShell.Window.layer: LayerShell.Window.LayerTop
+    LayerShell.Window.anchors: LayerShell.Window.AnchorTop
+    LayerShell.Window.exclusionZone: 0
+    LayerShell.Window.keyboardInteractivity:
+        LayerShell.Window.KeyboardInteractivityNone
+    width: Math.max(pill.implicitWidth,
+                    expanded ? panel.width : 0)
+    height: 36 + (expanded ? panel.height : 0)
+    Behavior on height {
+        NumberAnimation { duration: 320; easing.type: Easing.OutCubic }
+    }
+    Behavior on width {
+        NumberAnimation { duration: 320; easing.type: Easing.OutCubic }
+    }
+    property bool expanded: false
+    // Settings: ~/.config/tokensteve/overlay.json, same keys/defaults
+    // as the plasmoid config (contents/config/main.xml).
+    property var cfg: ({
+        refreshMinutes: 1, compactMode: "today", showLabel: true,
+        theme: "black", petMode: "auto", voiceSteve: true,
+        notifyRefill: true, swarmLevel: "normal", glassIntensity: 60,
+        soundFeedback: true, showPctText: true, animateSteve: true
+    })
+    function i18n(text) {
+        var out = text;
+        for (var i = 1; i < arguments.length; i++)
+            out = out.replace("%" + i, arguments[i]);
+        return out;
+    }
+    function saveCfg() {
+        var json = JSON.stringify(root.cfg).replace(/'/g, "");
+        talkExecutable.connectSource(
+            "mkdir -p ~/.config/tokensteve && printf '%s' '" + json
+            + "' > ~/.config/tokensteve/overlay.json # " + Date.now());
+    }
+
+    property var report: null
+    property bool loading: false
+    property string errorText: ""
+    readonly property string themeName: root.cfg.theme || "black"
+    // Tokamak derives its tint from the system accent. A plasmoid cannot
+    // read the wallpaper accent, so use KDE's highlight colour instead.
+    readonly property color accent: themeName === "orange" ? "#ff7a1a"
+        : themeName === "light" ? "#0071e3" : Kirigami.Theme.highlightColor
+    // Legacy config key glassIntensity now controls Frost/Glaze specular.
+    readonly property real materialIntensity:
+        (root.cfg.glassIntensity === undefined
+            ? 60 : root.cfg.glassIntensity) / 100
+    // Frost: 94% opaque accent-tinted shell. Real backdrop blur depends on
+    // Plasma/KWin popup handling, so opacity carries readability on its own.
+    readonly property color frostColor: Qt.rgba(
+        0.045 + accent.r * 0.055,
+        0.055 + accent.g * 0.055,
+        0.075 + accent.b * 0.055, 0.94)
+    readonly property color frostBorder: Qt.rgba(
+        accent.r, accent.g, accent.b, 0.10 + 0.18 * materialIntensity)
+    // Glaze: interactive surfaces lit by hover / checked state.
+    readonly property color glazeChecked: Qt.rgba(
+        accent.r, accent.g, accent.b, 0.30)
+    readonly property color glazeHover: Qt.rgba(
+        accent.r, accent.g, accent.b, 0.16)
+    readonly property real secondaryOpacity: 0.72
+    readonly property int refreshMinutes: root.cfg.refreshMinutes || 5
+    readonly property string compactMode: root.cfg.compactMode || "today"
+    readonly property bool showLabel: root.cfg.showLabel !== false
+    property var codexProvider: null
+    property var updateInfo: null
+    property bool updating: false
+    property string updateStatus: ""
+    readonly property bool animateSteve: root.cfg.animateSteve !== false
+    property real lastToday: -1
+    property bool recentChange: false
+    property int steveFrame: 0
+    property int rankTab: 0
+    property int panelMode: 0
+    property real uiScale: 1
+    property var nowPlaying: null
+    property int musicMiss: 0
+    property real waveTick: 0
+
+    Component.onCompleted: {
+        cfgExecutable.connectSource(
+            "cat ~/.config/tokensteve/overlay.json 2>/dev/null # " + Date.now());
+        talkExecutable.connectSource(
+            "systemctl --user enable --now tokensteve-notify 2>/dev/null; systemctl --user restart tokensteve-notify 2>/dev/null");
+    }
+    property var lyricLines: []
+    property string lyricTrack: ""
+    property real localPosition: 0
+
+
+    property string coverTrack: ""
+    property string coverUrl: ""
+    function fetchCover() {
+        if (!root.nowPlaying) return;
+        if (root.nowPlaying.art) { root.coverUrl = root.nowPlaying.art; return; }
+        var key = root.nowPlaying.artist + "|" + root.nowPlaying.title;
+        if (key === root.coverTrack) return;
+        root.coverTrack = key;
+        root.coverUrl = "";
+        var xhr = new XMLHttpRequest();
+        var q = encodeURIComponent(root.nowPlaying.artist + " " + root.nowPlaying.title.replace(/\s*[\(\[].*$/, ""));
+        xhr.onreadystatechange = function () {
+            if (xhr.readyState !== XMLHttpRequest.DONE || xhr.status !== 200) return;
+            try {
+                var d = JSON.parse(xhr.responseText);
+                if (d.results && d.results.length && d.results[0].artworkUrl100)
+                    root.coverUrl = d.results[0].artworkUrl100.replace("100x100", "600x600");
+            } catch (e) {}
+        };
+        xhr.open("GET", "https://itunes.apple.com/search?term=" + q + "&entity=song&limit=1");
+        xhr.send();
+    }
+
+    function fetchLyrics() {
+        if (!root.nowPlaying) return;
+        var key = root.nowPlaying.artist + "|" + root.nowPlaying.title;
+        if (key === root.lyricTrack) return;
+        root.lyricTrack = key;
+        root.lyricLines = [];
+        var xhr = new XMLHttpRequest();
+        var url = "https://lrclib.net/api/get?artist_name="
+            + encodeURIComponent(root.nowPlaying.artist)
+            + "&track_name=" + encodeURIComponent(root.nowPlaying.title.replace(/\s*[\(\[].*$/, ""));
+        xhr.onreadystatechange = function () {
+            if (xhr.readyState !== XMLHttpRequest.DONE || xhr.status !== 200)
+                return;
+            try {
+                var data = JSON.parse(xhr.responseText);
+                var text = data.syncedLyrics || data.plainLyrics || "";
+                var lines = [];
+                text.split("\n").forEach(function (line) {
+                    var m = line.match(/\[(\d+):(\d+(?:\.\d+)?)\]\s*(.*)/);
+                    if (m) {
+                        lines.push({ time: parseInt(m[1]) * 60 + parseFloat(m[2]),
+                                     text: m[3] });
+                    } else if (line.trim().length > 0) {
+                        lines.push({ time: -1, text: line.trim() });
+                    }
+                });
+                root.lyricLines = lines;
+            } catch (e) {}
+        };
+        xhr.open("GET", url);
+        xhr.send();
+    }
+
+    function currentLyricIndex() {
+        if (!root.nowPlaying || root.lyricLines.length === 0) return -1;
+        var pos = root.localPosition;
+        var idx = -1;
+        for (var i = 0; i < root.lyricLines.length; i++) {
+            if (root.lyricLines[i].time >= 0 && root.lyricLines[i].time <= pos)
+                idx = i;
+        }
+        return idx;
+    }
+
+    function fmtTime(seconds) {
+        var s = Math.max(0, Math.floor(seconds || 0));
+        return Math.floor(s / 60) + ":" + ("0" + (s % 60)).slice(-2);
+    }
+
+    property int speechIndex: 0
+    property string speechText: ""
+    property real lastQuotaPercent: -1
+    property int swarmRemaining: 0
+    property var toast: null
+    property int toastAt: 0
+    readonly property string swarmLevel: root.cfg.swarmLevel || "normal"
+
+    function swarmCount() {
+        if (!root.notifyRefill || root.swarmLevel === "off") return 0;
+        if (root.swarmLevel === "swarm") return 5;
+        if (root.swarmLevel === "insane") return 20;
+        return 1;
+    }
+
+    function cycleSwarm() {
+        var order = ["off", "normal", "swarm", "insane"];
+        var next = order[(order.indexOf(root.swarmLevel) + 1) % order.length];
+        root.cfg.swarmLevel = next;
+        root.speechText = i18n("SWARM IT 檔位：%1", next);
+    }
+    readonly property bool voiceSteve: root.cfg.voiceSteve !== false
+    readonly property bool notifyRefill: root.cfg.notifyRefill !== false
+
+    function steveLines() {
+        if (!root.report) return [i18n("還在讀紀錄，等我一下…")];
+        var lines = [];
+        var maxUsed = 0;
+        root.quotaProviders().forEach(function (p) {
+            p.rate_limits.forEach(function (l) {
+                maxUsed = Math.max(maxUsed, l.used_percent);
+            });
+        });
+        var todayTotal = root.report.totals.today.total;
+        var score = maxUsed > 0 ? maxUsed
+            : todayTotal >= 100000000 ? 95
+            : todayTotal >= 50000000 ? 70
+            : todayTotal >= 10000000 ? 50
+            : todayTotal >= 1000000 ? 30
+            : todayTotal > 0 ? 10 : 0;
+        lines.push(score >= 100 ? i18n("SWARM IT!!! 額度用滿了，等重置")
+            : score >= 90 ? i18n("算力不足… hushus，would you like fries with that?")
+            : score >= 70 ? i18n("MORE AGENTS, MORE CODE, MORE TOKENS! 麥當勞打工預備")
+            : score >= 50 ? i18n("API CALL!!! tokenmaxxing 中，MEGACOOK")
+            : score >= 30 ? i18n("treasure or trash? 燒了再說")
+            : score >= 10 ? i18n("算力不足？這叫 tokenminning，省著點")
+            : i18n("usage 0：你還在用自己的腦想嗎？hushus"));
+        lines.push(i18n("今天已經燒了 %1 token！",
+                        root.fmt(root.report.totals.today.total)));
+        if (root.report.top_models.length > 0) {
+            var top = root.report.top_models[0];
+            lines.push(i18n("燒最兇的是 %1，佔 %2%。",
+                            top.label, top.share_30d_percent.toFixed(1)));
+        }
+        var codex = root.codexProvider;
+        if (codex && codex.rate_limits.length > 0) {
+            var limit = codex.rate_limits[0];
+            lines.push(i18n("GPT %1額度用了 %2%。", limit.label,
+                            Math.round(limit.used_percent)));
+            if (limit.resets_at) {
+                var mins = Math.max(0, Math.round(
+                    (new Date(limit.resets_at) - new Date()) / 60000));
+                lines.push(i18n("再 %1 小時 %2 分就重置，SWARM IT！",
+                                Math.floor(mins / 60), mins % 60));
+            }
+        }
+        lines.push(i18n("近 30 天總共 %1，繼續衝！",
+                        root.fmt(root.report.totals["30d"].total)));
+        return lines;
+    }
+
+    function steveTalk() {
+        var lines = root.steveLines();
+        root.speechText = lines[root.speechIndex % lines.length];
+        root.speechIndex += 1;
+        var safe = root.speechText.replace(/'/g, "");
+        talkExecutable.connectSource(
+            "notify-send -a TokenSteve -i /usr/share/plasma/plasmoids/org.tokensteve.widget/contents/images/steve.gif 'Steve' '" + safe + "'");
+        if (root.voiceSteve) {
+            talkExecutable.connectSource(
+                "spd-say -l zh-TW '" + safe + "' 2>/dev/null || espeak-ng -v cmn '" + safe + "' 2>/dev/null || true");
+        }
+    }
+
+    function watchQuota() {
+        var codex = root.codexProvider;
+        if (!codex || codex.rate_limits.length === 0) return;
+        var used = codex.rate_limits[0].used_percent;
+        if (root.lastQuotaPercent >= 50 && used <= 5) {
+            root.swarmRemaining = root.swarmCount();
+            if (root.swarmRemaining > 0) swarmTimer.restart();
+        }
+        root.lastQuotaPercent = used;
+    }
+    readonly property string petMode: root.cfg.petMode || "auto"
+
+    function petGlyph() {
+        if (root.petMode === "off") return "";
+        if (root.petMode === "claw") return "\u{1F99E}";
+        if (root.petMode === "steve") return "\u{26CF}";
+        if (!root.report) return "\u{1F99E}";
+        var claude = root.providerById("claude-code");
+        if (claude && claude.periods.today.total > 0) return "\u{1F99E}";
+        var top = root.report.top_models.length > 0
+            ? root.report.top_models[0].label : "";
+        if (top.indexOf("hermes-nous") === 0) return "\u{1FABD}";
+        if (top.indexOf("deepseek") >= 0) return "\u{1F433}";
+        if (top.indexOf("openai") === 0) return "\u{1F916}";
+        if (top.indexOf("opencode") === 0) return "\u{26A1}";
+        return "\u{1F99E}";
+    }
+
+    // Frame-cycled Steve (PNG frames, no GIF plugin dependency)
+    Timer {
+        interval: root.loading || root.recentChange ? 90 : 260
+        running: root.animateSteve
+        repeat: true
+        onTriggered: root.steveFrame = (root.steveFrame + 1) % 3
+    }
+
+
+    function fmt(value) {
+        var n = Number(value || 0);
+        if (n >= 1000000000) return (n / 1000000000).toFixed(2) + "B";
+        if (n >= 1000000) return (n / 1000000).toFixed(2) + "M";
+        if (n >= 1000) return (n / 1000).toFixed(1) + "k";
+        return String(Math.round(n));
+    }
+
+    function providerById(pid) {
+        if (!root.report) return null;
+        for (var i = 0; i < root.report.providers.length; i++) {
+            if (root.report.providers[i].id === pid) return root.report.providers[i];
+        }
+        return null;
+    }
+
+    function quotaProviders() {
+        if (!root.report) return [];
+        return root.report.providers.filter(function (p) {
+            return p.rate_limits && p.rate_limits.length > 0;
+        });
+    }
+
+    function activeProviders() {
+        if (!root.report) return [];
+        return root.report.providers.filter(function (p) {
+            return p.periods["30d"].total > 0 || p.status === "error";
+        });
+    }
+
+    function inactiveProviderNames() {
+        if (!root.report) return "";
+        return root.report.providers.filter(function (p) {
+            return p.periods["30d"].total === 0 && p.status !== "error";
+        }).map(function (p) { return p.name; }).join("、");
+    }
+
+    function clickFeedback() {
+        if (root.cfg.soundFeedback === false) return;
+        talkExecutable.connectSource(
+            "canberra-gtk-play -i button-pressed 2>/dev/null || "
+            + "paplay /usr/share/sounds/freedesktop/stereo/button-pressed.oga 2>/dev/null || true");
+    }
+    function pctColor(pct) {
+        if (pct >= 90) return "#ff453a";
+        if (pct >= 75) return "#ff9f0a";
+        if (pct >= 50) return "#ffd60a";
+        if (pct >= 25) return "#a6e22e";
+        return "#30d158";
+    }
+    function compactPct() {
+        var codex = providerById("codex");
+        if (codex && codex.rate_limits && codex.rate_limits.length > 0)
+            return codex.rate_limits[0].used_percent;
+        return -1;
+    }
+    function compactText() {
+        if (!root.report) return "…";
+        var mode = root.compactMode;
+        if (mode === "codexLimit") {
+            var codex = root.providerById("codex");
+            if (codex && codex.rate_limits.length > 0) {
+                return Math.round(codex.rate_limits[0].used_percent) + "%";
+            }
+        }
+        if (mode === "month") return root.fmt(root.report.totals["30d"].total);
+        return root.fmt(root.report.totals.today.total);
+    }
+
+    function refresh(force) {
+        if (root.loading) return;
+        root.loading = true;
+        var command = "/usr/bin/tokensteve --json" + (force ? " --refresh" : "");
+        executable.connectSource(command);
+    }
+
+    Plasma5Support.DataSource {
+        id: cfgExecutable
+        engine: "executable"
+        connectedSources: []
+        onNewData: function(sourceName, data) {
+            cfgExecutable.disconnectSource(sourceName);
+            try {
+                var loaded = JSON.parse(data["stdout"] || "{}");
+                var merged = root.cfg;
+                for (var k in loaded) merged[k] = loaded[k];
+                root.cfg = merged;
+            } catch (e) {}
+        }
+    }
+
+    Plasma5Support.DataSource {
+        id: executable
+        engine: "executable"
+        connectedSources: []
+        onNewData: function(sourceName, data) {
+            executable.disconnectSource(sourceName);
+            root.loading = false;
+            try {
+                root.report = JSON.parse(data["stdout"] || "");
+                root.codexProvider = root.providerById("codex");
+                root.watchQuota();
+                var today = root.report.totals.today.total;
+                if (root.lastToday >= 0 && today > root.lastToday) {
+                    root.recentChange = true;
+                    changeTimer.restart();
+                }
+                root.lastToday = today;
+                root.errorText = "";
+            } catch (e) {
+                root.errorText = i18n("後端輸出無法解析，請在終端執行 tokensteve 檢查");
+            }
+        }
+    }
+
+    Plasma5Support.DataSource {
+        id: updateExecutable
+        engine: "executable"
+        connectedSources: []
+        onNewData: function(sourceName, data) {
+            updateExecutable.disconnectSource(sourceName);
+            var stdout = data["stdout"] || "";
+            if (sourceName.indexOf("--check-update") !== -1) {
+                try { root.updateInfo = JSON.parse(stdout); } catch (e) {}
+            } else {
+                root.updating = false;
+                root.updateStatus = stdout.trim().split("\n").pop() || "";
+                root.refresh(true);
+            }
+        }
+    }
+
+    Plasma5Support.DataSource {
+        id: talkExecutable
+        engine: "executable"
+        connectedSources: []
+        onNewData: function(sourceName, data) {
+            talkExecutable.disconnectSource(sourceName);
+        }
+    }
+
+    Plasma5Support.DataSource {
+        id: seekExecutable
+        engine: "executable"
+        connectedSources: []
+        onNewData: function(sourceName, data) {
+            seekExecutable.disconnectSource(sourceName);
+        }
+    }
+    Plasma5Support.DataSource {
+        id: musicExecutable
+        engine: "executable"
+        connectedSources: []
+        onNewData: function(sourceName, data) {
+            musicExecutable.disconnectSource(sourceName);
+            var stdout = (data["stdout"] || "").trim();
+            if (stdout.length === 0) {
+                root.musicMiss = (root.musicMiss || 0) + 1;
+                if (root.musicMiss >= 6) root.nowPlaying = null;
+                return;
+            }
+            root.musicMiss = 0;
+            var parts = stdout.split("\t");
+            if (parts.length >= 7) {
+                root.nowPlaying = {
+                    player: parts[0], status: parts[1], title: parts[2],
+                    artist: parts[3], art: parts[4],
+                    position: parseFloat(parts[6]) || 0,
+                    length: (parseFloat(parts[5]) || 0) / 1000000
+                };
+                root.localPosition = root.nowPlaying.position;
+                root.fetchLyrics();
+                root.fetchCover();
+            }
+        }
+    }
+
+    Timer {
+        interval: 2000
+        running: true
+        repeat: true
+        triggeredOnStart: true
+        onTriggered: musicExecutable.connectSource(
+            "# " + Date.now() + "\nP=$(playerctl -p spotify metadata --format '{{playerName}}\t{{status}}\t{{title}}\t{{artist}}\t{{mpris:artUrl}}\t{{mpris:length}}' 2>/dev/null | head -1); [ -z \"$P\" ] && P=$(playerctl metadata --format '{{playerName}}\t{{status}}\t{{title}}\t{{artist}}\t{{mpris:artUrl}}\t{{mpris:length}}' 2>/dev/null | head -1); [ -n \"$P\" ] && printf '%s\t%s\n' \"$P\" \"$(playerctl -p \"$(printf %s \"$P\" | cut -f1)\" position 2>/dev/null || playerctl position 2>/dev/null)\"")
+    }
+
+    Timer {
+        id: swarmTimer
+        interval: 1200
+        repeat: true
+        onTriggered: {
+            if (root.swarmRemaining <= 0) {
+                swarmTimer.stop();
+                return;
+            }
+            root.swarmRemaining -= 1;
+            talkExecutable.connectSource(
+                "notify-send -a TokenSteve -i /usr/share/plasma/plasmoids/org.tokensteve.widget/contents/images/steve.gif 'SWARM IT' '5 小時額度已重置，衝啊！'");
+            root.speechText = i18n("SWARM IT！額度回滿了！");
+        }
+    }
+
+    Plasma5Support.DataSource {
+        id: toastExecutable
+        engine: "executable"
+        connectedSources: []
+        onNewData: function(sourceName, data) {
+            toastExecutable.disconnectSource(sourceName);
+            try {
+                var n = JSON.parse(data["stdout"] || "{}");
+                if (n.at && n.at !== root.toastAt) {
+                    root.toastAt = n.at;
+                    root.toast = n;
+                    toastTimer.restart();
+                }
+            } catch (e) {}
+        }
+    }
+
+    Timer {
+        interval: 2000
+        running: true
+        repeat: true
+        onTriggered: toastExecutable.connectSource(
+            "cat ~/.cache/tokensteve/notification.json 2>/dev/null # "
+            + Date.now())
+    }
+
+    Timer {
+        id: toastTimer
+        interval: 3800
+        onTriggered: root.toast = null
+    }
+
+    Timer {
+        interval: 120
+        running: root.nowPlaying !== null
+            && root.nowPlaying.status === "Playing"
+        repeat: true
+        onTriggered: root.waveTick += 120
+    }
+
+    Timer {
+        interval: 250
+        running: root.expanded && root.nowPlaying !== null
+            && root.nowPlaying.status === "Playing"
+        repeat: true
+        onTriggered: root.localPosition += 0.25
+    }
+
+    Timer {
+        interval: 6 * 60 * 60000
+        running: true
+        repeat: true
+        triggeredOnStart: true
+        onTriggered: updateExecutable.connectSource(
+            "/usr/bin/tokensteve --check-update --json")
+    }
+
+    Timer {
+        id: changeTimer
+        interval: 6000
+        onTriggered: root.recentChange = false
+    }
+
+    // Live polling: 15s while expanded, 30s in panel.
+    // Remote API results are cached 10 min in the backend, so this
+    // mainly picks up local CLI logs in near real time.
+    Timer {
+        interval: root.expanded ? 15000 : 30000
+        running: true
+        repeat: true
+        triggeredOnStart: true
+        onTriggered: root.refresh(false)
+    }
+
+    onExpandedChanged: {
+        if (expanded) {
+            root.refresh(false);
+            updateExecutable.connectSource(
+                "/usr/bin/tokensteve --check-update --json");
+        }
+    }
+
+    MouseArea {
+        id: compactArea
+        anchors.top: parent.top
+        anchors.horizontalCenter: parent.horizontalCenter
+        width: pill.implicitWidth
+        height: 36
+        z: 2
+
+        onClicked: { root.clickFeedback(); root.expanded = !root.expanded; }
+
+        Rectangle {
+            id: pill
+            anchors.fill: parent
+            radius: height / 2
+            color: "#000000"
+            border.width: 0
+            Rectangle {
+                anchors.top: parent.top
+                anchors.left: parent.left
+                anchors.right: parent.right
+                height: parent.height / 2
+                color: "#000000"
+            }
+            implicitWidth: Math.min(pillRow.implicitWidth + 40, root.toast ? 460 : 640)
+            implicitHeight: 36
+            clip: true
+            // Tokamak motion: spring without bounce. In Qt, a lower
+            // damping value comes to rest faster (more damping).
+            Behavior on implicitWidth {
+                SpringAnimation { spring: 9.0; damping: 0.28; epsilon: 0.5 }
+            }
+            Behavior on implicitHeight {
+                SpringAnimation { spring: 4.2; damping: 0.16; epsilon: 0.1 }
+            }
+
+            // Frost specular: restrained top light, not a glossy slab.
+            Rectangle {
+                anchors.fill: parent
+                radius: parent.radius
+                visible: root.materialIntensity > 0
+                gradient: Gradient {
+                    GradientStop { position: 0.0
+                        color: Qt.rgba(1, 1, 1,
+                            0.45 * root.materialIntensity) }
+                    GradientStop { position: 0.45
+                        color: Qt.rgba(1, 1, 1,
+                            0.06 * root.materialIntensity) }
+                    GradientStop { position: 0.75; color: "transparent" }
+                }
+            }
+            Rectangle {
+                anchors.top: parent.top
+                anchors.horizontalCenter: parent.horizontalCenter
+                width: parent.width * 0.72
+                height: 1
+                visible: root.materialIntensity > 0
+                color: Qt.rgba(1, 1, 1, 0.65 * root.materialIntensity)
+            }
+
+            RowLayout {
+                id: pillRow
+                anchors.centerIn: parent
+                spacing: 10
+                Rectangle {
+                                Layout.preferredHeight: pill.height
+                    radius: pill.height / 2
+                    clip: true
+                    color: "transparent"
+                    Image {
+                        anchors.fill: parent
+                        source: root.nowPlaying && root.coverUrl
+                            ? root.coverUrl
+                            : Qt.resolvedUrl("images/steve-" + root.steveFrame + ".png")
+                        fillMode: Image.PreserveAspectCrop
+                        smooth: false
+                    }
+                }
+                PlasmaComponents.Label {
+                    visible: root.showLabel
+                    text: root.toast
+                        ? (root.toast.app + " · " + root.toast.summary).slice(0, 42)
+                            + ((root.toast.app + root.toast.summary).length > 40
+                                ? "…" : "")
+                        : root.nowPlaying
+                            ? root.nowPlaying.title : root.compactText()
+                    elide: Text.ElideRight
+                                font.pointSize: Kirigami.Theme.defaultFont.pointSize * 1.3
+                    font.bold: true
+                    color: "#ffffff"
+                }
+                Row {
+                    visible: root.nowPlaying !== null
+                        && root.nowPlaying.status === "Playing"
+                    spacing: 2
+                    Repeater {
+                        model: 5
+                        delegate: Rectangle {
+                            width: 3.5
+                            radius: 2
+                            color: "#1ed760"
+                            anchors.verticalCenter: parent.verticalCenter
+                            height: 7 + 6 * Math.abs(Math.sin(
+                                root.waveTick / 280 + index * 1.35))
+                                + 3 * Math.abs(Math.sin(
+                                root.waveTick / 130 + index * 2.1))
+                        }
+                    }
+                }
+                Canvas {
+                    id: pctRing
+                    visible: root.compactPct() >= 0
+                    width: pill.height - 6
+                    height: pill.height - 6
+                    anchors.verticalCenter: parent.verticalCenter
+                    property real pct: Math.max(0, root.compactPct())
+                    onPctChanged: requestPaint()
+                    onPaint: {
+                        var ctx = getContext("2d");
+                        ctx.clearRect(0, 0, width, height);
+                        ctx.lineWidth = 3;
+                        ctx.strokeStyle = Qt.rgba(1, 1, 1, 0.18);
+                        ctx.beginPath();
+                        ctx.arc(width/2, height/2, width/2 - 2, 0, Math.PI*2);
+                        ctx.stroke();
+                        ctx.strokeStyle = root.pctColor(pct);
+                        ctx.lineCap = "round";
+                        ctx.beginPath();
+                        ctx.arc(width/2, height/2, width/2 - 2,
+                                -Math.PI/2,
+                                -Math.PI/2 + Math.PI*2 * Math.min(100, pct)/100);
+                        ctx.stroke();
+                    }
+                }
+                PlasmaComponents.Label {
+                    visible: root.nowPlaying !== null
+                        && root.cfg.showPctText !== false
+                    text: root.compactText()
+                    color: root.compactPct() >= 0
+                        ? root.pctColor(root.compactPct()) : "#ffd23d"
+                    font.bold: true
+                    font.pointSize: Kirigami.Theme.smallFont.pointSize
+                }
+            }
+        }
+    }
+
+    Item {
+        id: panel
+        anchors.top: compactArea.bottom
+        anchors.horizontalCenter: parent.horizontalCenter
+        visible: root.expanded
+        clip: true
+
+        width: root.panelMode === 1 ? 760 : Kirigami.Units.gridUnit * 38
+        height: root.panelMode === 1 ? 336 + 64 : Kirigami.Units.gridUnit * 46 + 64
+
+        Item {
+            id: panelHeader
+            anchors.top: parent.top
+            anchors.left: parent.left
+            anchors.right: parent.right
+            height: 64
+            Rectangle {
+                anchors.fill: parent
+                // Music page keeps its approved pure-black surface.
+                color: root.panelMode === 1 ? "#000000" : root.frostColor
+            }
+            RowLayout {
+                anchors.fill: parent
+                spacing: 8
+                Image {
+                    source: Qt.resolvedUrl("images/steve-" + root.steveFrame + ".png")
+                    fillMode: Image.PreserveAspectFit
+                    smooth: false
+                    Layout.preferredWidth: 44
+                    Layout.preferredHeight: 44
+                    MouseArea {
+                        anchors.fill: parent
+                        cursorShape: Qt.PointingHandCursor
+                        onClicked: { root.clickFeedback(); root.steveTalk(); }
+                    }
+                    PlasmaComponents.ToolTip.text: i18n("點 Steve 跟她說話")
+                    PlasmaComponents.ToolTip.visible: false
+                }
+                ColumnLayout {
+                    Layout.fillWidth: true
+                    spacing: 0
+                    PlasmaExtras.Heading {
+                        level: 2
+                        text: i18n("TokenSteve")
+                    }
+                    PlasmaComponents.Label {
+                        visible: false
+                        text: i18n("AI token 用量")
+                        opacity: root.secondaryOpacity
+                        font.pointSize: Kirigami.Theme.smallFont.pointSize
+                    }
+                }
+                Item {
+                    visible: root.petGlyph().length > 0
+                    Layout.preferredWidth: 44
+                    Layout.preferredHeight: 44
+                    PlasmaComponents.Label {
+                        id: petLabel
+                        anchors.centerIn: parent
+                        text: root.petGlyph()
+                        font.pointSize: 22
+                        SequentialAnimation on y {
+                            running: root.expanded && root.animateSteve
+                            loops: Animation.Infinite
+                            NumberAnimation { to: -6; duration: 280; easing.type: Easing.OutQuad }
+                            NumberAnimation { to: 0; duration: 280; easing.type: Easing.InQuad }
+                        }
+                        SequentialAnimation on rotation {
+                            running: root.expanded && root.animateSteve
+                            loops: Animation.Infinite
+                            NumberAnimation { to: -12; duration: 280 }
+                            NumberAnimation { to: 12; duration: 280 }
+                            NumberAnimation { to: 0; duration: 200 }
+                        }
+                    }
+                }
+                Rectangle {
+                    radius: 18
+                    color: "transparent"
+                    border.width: 0
+                    implicitWidth: modeRow.implicitWidth + 8
+                    implicitHeight: 40
+                    RowLayout {
+                        id: modeRow
+                        anchors.centerIn: parent
+                        spacing: 2
+                    Repeater {
+                        model: [i18n("Token"), i18n("音樂")]
+                        delegate: PlasmaComponents.Button {
+                            text: modelData
+                            checkable: true
+                            Layout.preferredWidth: 76
+                            contentItem: PlasmaComponents.Label {
+                                text: parent.text
+                                horizontalAlignment: Text.AlignHCenter
+                                verticalAlignment: Text.AlignVCenter
+                                color: parent.checked ? "#000000" : "#ffffff"
+                                font.bold: parent.checked
+                            }
+                            checked: root.panelMode === index
+                            flat: true
+                            // Veil adaptation: inactive controls recede.
+                            opacity: checked || hovered ? 1 : 0.82
+                            Layout.minimumHeight: 32
+                            scale: down ? 0.96 : 1
+                            Behavior on scale {
+                                NumberAnimation { duration: 120 }
+                            }
+                            background: Rectangle {
+                                id: modeGlaze
+                                radius: 16
+                                color: parent.checked
+                                    ? "#ffffff"
+                                    : parent.hovered
+                                        ? Qt.rgba(1, 1, 1, 0.12)
+                                        : "transparent"
+                                border.width: parent.checked ? 1 : 0
+                                border.color: Qt.rgba(1, 1, 1,
+                                    0.35 * root.materialIntensity)
+                                Rectangle {
+                                    anchors.fill: parent
+                                    radius: 16
+                                    visible: modeGlaze.parent.checked
+                                        || modeGlaze.parent.hovered
+                                    gradient: Gradient {
+                                        GradientStop { position: 0.0
+                                            color: Qt.rgba(1, 1, 1,
+                                                (modeGlaze.parent.checked
+                                                    ? 0.38 : 0.18)
+                                                * root.materialIntensity) }
+                                        GradientStop { position: 0.5
+                                            color: Qt.rgba(1, 1, 1,
+                                                0.06 * root.materialIntensity) }
+                                        GradientStop { position: 1.0
+                                            color: "transparent" }
+                                    }
+                                }
+                            }
+                            onClicked: { root.clickFeedback(); root.panelMode = index; }
+                        }
+                    }
+                    }
+                }
+                PlasmaComponents.BusyIndicator {
+                    running: root.loading
+                    visible: root.loading
+                    Layout.preferredWidth: 32
+                    Layout.preferredHeight: 32
+                }
+                PlasmaComponents.ToolButton {
+                    icon.name: "view-refresh"
+                    text: i18n("重新整理")
+                    display: PlasmaComponents.AbstractButton.IconOnly
+                    Layout.preferredWidth: 44
+                    Layout.preferredHeight: 44
+                    onClicked: { root.clickFeedback(); root.refresh(true); }
+                    PlasmaComponents.ToolTip.text: text
+                    PlasmaComponents.ToolTip.visible: hovered
+                }
+            }
+        }
+
+        Item {
+            id: panelContent
+            anchors.top: panelHeader.bottom
+            anchors.left: parent.left
+            anchors.right: parent.right
+            anchors.bottom: parent.bottom
+        Rectangle {
+            anchors.fill: parent
+            // Frost for Token; approved pure black for Music.
+            color: root.panelMode === 1 ? "#000000" : root.frostColor
+            radius: 0
+            border.width: 0
+            border.color: root.panelMode === 1
+                ? Qt.rgba(1, 1, 1, 0.22 * root.materialIntensity)
+                : root.frostBorder
+            Rectangle {
+                anchors.fill: parent
+                radius: 0
+                visible: root.materialIntensity > 0
+                gradient: Gradient {
+                    GradientStop { position: 0.0
+                        color: Qt.rgba(1, 1, 1,
+                            0.14 * root.materialIntensity) }
+                    GradientStop { position: 0.28
+                        color: Qt.rgba(1, 1, 1,
+                            0.04 * root.materialIntensity) }
+                    GradientStop { position: 0.55; color: "transparent" }
+                }
+            }
+        }
+
+        Image {
+            anchors.fill: parent
+            visible: root.panelMode === 1 && root.nowPlaying !== null
+                && root.coverUrl
+            source: root.nowPlaying ? root.coverUrl : ""
+            fillMode: Image.PreserveAspectCrop
+            opacity: 0.38
+            sourceSize.width: 760
+            sourceSize.height: 400
+            smooth: true
+        }
+        Rectangle {
+            anchors.fill: parent
+            visible: root.panelMode === 1 && root.nowPlaying !== null
+                && root.coverUrl
+            gradient: Gradient {
+                GradientStop { position: 0.0; color: Qt.rgba(0, 0, 0, 0.45) }
+                GradientStop { position: 1.0; color: Qt.rgba(0, 0, 0, 0.55) }
+            }
+        }
+
+        Flickable {
+            id: flick
+            onWidthChanged: root.uiScale = Math.max(0.75,
+                Math.min(1.6, width / 760))
+            anchors.fill: parent
+            contentWidth: width
+            contentHeight: root.panelMode === 0 ? column.implicitHeight : musicColumn.implicitHeight
+            clip: true
+
+            ColumnLayout {
+                id: column
+                y: 0
+                visible: root.panelMode === 0
+                width: flick.width - 32
+                x: 16
+                spacing: 20
+
+                SteveCard { cfgTheme: root.themeName; cfgGlass: root.cfg.glassIntensity
+                    visible: root.report !== null && root.report.needs_setup
+                    PlasmaExtras.Heading { level: 3; text: i18n("首次設定") }
+                    PlasmaComponents.Label {
+                        text: i18n("還沒設定 API key 與更新通道，點下面開始，依序填入即可跳過。")
+                        wrapMode: Text.WordWrap
+                        Layout.fillWidth: true
+                        color: Qt.rgba(1, 1, 1, 0.7)
+                    }
+                    PlasmaComponents.Button {
+                        text: i18n("開始設定")
+                        onClicked: talkExecutable.connectSource(
+                            "konsole -e tokensteve --setup 2>/dev/null || xterm -e tokensteve --setup")
+                    }
+                }
+
+                SteveCard { cfgTheme: root.themeName; cfgGlass: root.cfg.glassIntensity
+                    visible: root.speechText.length > 0
+                    PlasmaComponents.Label {
+                        text: "\u{1F4AC} " + root.speechText
+                        wrapMode: Text.WordWrap
+                        Layout.fillWidth: true
+                        font.bold: true
+                    }
+                }
+
+                PlasmaComponents.Label {
+                    visible: root.errorText.length > 0
+                    text: root.errorText
+                    color: Kirigami.Theme.negativeTextColor
+                    wrapMode: Text.WordWrap
+                    Layout.fillWidth: true
+                }
+                PlasmaComponents.Label {
+                    visible: !root.report && root.errorText.length === 0
+                    text: i18n("讀取本機紀錄中…")
+                }
+
+                // Update banner
+                SteveCard { cfgTheme: root.themeName; cfgGlass: root.cfg.glassIntensity
+                    visible: root.updateInfo !== null
+                        && root.updateInfo.update_available === true
+                    RowLayout {
+                        Layout.fillWidth: true
+                        spacing: 8
+                        ColumnLayout {
+                            Layout.fillWidth: true
+                            spacing: 0
+                            PlasmaComponents.Label {
+                                text: root.updateInfo
+                                    ? i18n("TokenSteve %1 可用", root.updateInfo.latest) : ""
+                                font.bold: true
+                            }
+                            PlasmaComponents.Label {
+                                visible: root.updateStatus.length > 0
+                                text: root.updateStatus
+                                opacity: root.secondaryOpacity
+                                wrapMode: Text.WordWrap
+                                Layout.fillWidth: true
+                                font.pointSize: Kirigami.Theme.smallFont.pointSize
+                            }
+                        }
+                        PlasmaComponents.Button {
+                            text: root.updating ? i18n("更新中…") : i18n("立即更新")
+                            enabled: !root.updating
+                            Layout.minimumHeight: 44
+                            onClicked: {
+                                root.updating = true;
+                                root.updateStatus = "";
+                                updateExecutable.connectSource(
+                                    "/usr/bin/tokensteve --self-update");
+                            }
+                        }
+                    }
+                }
+
+                // Totals card
+                SteveCard { cfgTheme: root.themeName; cfgGlass: root.cfg.glassIntensity
+                    visible: root.report !== null
+                    GridLayout {
+                        Layout.fillWidth: true
+                        columns: 3
+                        columnSpacing: 16
+                        Repeater {
+                            model: root.report ? [
+                                { label: i18n("今天"), value: root.report.totals.today },
+                                { label: i18n("近 7 天"), value: root.report.totals["7d"] },
+                                { label: i18n("近 30 天"), value: root.report.totals["30d"] }
+                            ] : []
+                            delegate: ColumnLayout {
+                                Layout.fillWidth: true
+                                Layout.preferredWidth: 1
+                                spacing: 2
+                                PlasmaComponents.Label {
+                                    text: modelData.label
+                                    opacity: root.secondaryOpacity
+                                    font.pointSize: Kirigami.Theme.smallFont.pointSize
+                                }
+                                PlasmaComponents.Label {
+                                    text: root.fmt(modelData.value.total)
+                                    font.bold: true
+                                    font.pointSize: Kirigami.Theme.defaultFont.pointSize * 1.9
+                                }
+                                PlasmaComponents.Label {
+                                    visible: modelData.value.cost_usd > 0
+                                    text: "$" + modelData.value.cost_usd.toFixed(2)
+                                    opacity: root.secondaryOpacity
+                                    font.pointSize: Kirigami.Theme.smallFont.pointSize
+                                }
+                            }
+                        }
+                    }
+                }
+
+                // Donut: model share (dashboard style)
+                SteveCard { cfgTheme: root.themeName; cfgGlass: root.cfg.glassIntensity
+                    visible: root.report !== null && root.report.local
+                    PlasmaExtras.Heading { level: 3; text: i18n("本地模型") }
+                    PlasmaComponents.Label {
+                        visible: root.report && root.report.local
+                            && root.report.local.gpu
+                        text: root.report && root.report.local.gpu
+                            ? root.report.local.gpu.name + " · VRAM "
+                              + root.report.local.gpu.vram_used_mb + "/"
+                              + root.report.local.gpu.vram_total_mb + " MB · GPU "
+                              + root.report.local.gpu.util_percent + "%" : ""
+                        color: "#ffffff"
+                    }
+                    PlasmaComponents.Label {
+                        text: root.report && root.report.local
+                            ? "RAM " + (root.report.local.ram_used / 1073741824).toFixed(1)
+                              + "/" + (root.report.local.ram_total / 1073741824).toFixed(1)
+                              + " GB" : ""
+                        color: Qt.rgba(1, 1, 1, 0.55)
+                    }
+                    Repeater {
+                        model: root.report && root.report.local
+                            ? root.report.local.ollama_models : []
+                        delegate: PlasmaComponents.Label {
+                            text: "\u25CF " + modelData.name + " · "
+                                + (modelData.size_vram / 1073741824).toFixed(1)
+                                + " GB VRAM"
+                            color: "#ffffff"
+                        }
+                    }
+                    PlasmaComponents.Label {
+                        visible: !root.report || !root.report.local
+                            || root.report.local.ollama_models.length === 0
+                        text: i18n("Ollama 無載入中的模型")
+                        color: Qt.rgba(1, 1, 1, 0.35)
+                    }
+                }
+
+                SteveCard { cfgTheme: root.themeName; cfgGlass: root.cfg.glassIntensity
+                    visible: root.report !== null
+                        && root.report.top_models.length > 0
+                    PlasmaExtras.Heading {
+                        level: 3
+                        text: i18n("模型佔比（30 天）")
+                    }
+                    RowLayout {
+                        Layout.fillWidth: true
+                        spacing: 20
+                        Item {
+                            Layout.preferredWidth: 150
+                            Layout.preferredHeight: 150
+                            Canvas {
+                                id: donut
+                                anchors.fill: parent
+                                property var palette: ["#6c5ce7", "#3d8bfd",
+                                    "#ff8a3d", "#2ed3a6", "#b45cff", "#ffd23d"]
+                                onPaint: {
+                                    var ctx = getContext("2d");
+                                    ctx.reset();
+                                    if (!root.report) return;
+                                    var entries = root.report.top_models.slice(0, 6);
+                                    var cx = width / 2, cy = height / 2;
+                                    var r = Math.min(width, height) / 2 - 4;
+                                    var start = -Math.PI / 2;
+                                    for (var i = 0; i < entries.length; i++) {
+                                        var sweep = Math.PI * 2
+                                            * entries[i].share_30d_percent / 100;
+                                        ctx.beginPath();
+                                        ctx.moveTo(cx, cy);
+                                        ctx.arc(cx, cy, r, start, start + sweep);
+                                        ctx.closePath();
+                                        ctx.fillStyle = palette[i % palette.length];
+                                        ctx.fill();
+                                        start += sweep;
+                                    }
+                                    ctx.beginPath();
+                                    ctx.arc(cx, cy, r * 0.58, 0, Math.PI * 2);
+                                    ctx.fillStyle = "rgba(29,33,41,0.94)";
+                                    ctx.fill();
+                                }
+                                Connections {
+                                    target: root
+                                    function onReportChanged() { donut.requestPaint(); }
+                                }
+                                Component.onCompleted: requestPaint()
+                            }
+                            ColumnLayout {
+                                anchors.centerIn: parent
+                                spacing: 0
+                                PlasmaComponents.Label {
+                                    Layout.alignment: Qt.AlignHCenter
+                                    text: root.report
+                                        ? root.fmt(root.report.totals["30d"].total) : ""
+                                    font.bold: true
+                                    font.pointSize: Kirigami.Theme.defaultFont.pointSize * 1.3
+                                }
+                                PlasmaComponents.Label {
+                                    Layout.alignment: Qt.AlignHCenter
+                                    text: i18n("30 天總量")
+                                    opacity: root.secondaryOpacity
+                                    font.pointSize: Kirigami.Theme.smallFont.pointSize
+                                }
+                            }
+                        }
+                        ColumnLayout {
+                            Layout.fillWidth: true
+                            spacing: 8
+                            Repeater {
+                                model: root.report
+                                    ? root.report.top_models.slice(0, 6) : []
+                                delegate: RowLayout {
+                                    Layout.fillWidth: true
+                                    spacing: 8
+                                    Rectangle {
+                                        width: 10
+                                        height: 10
+                                        radius: 3
+                                        color: ["#6c5ce7", "#3d8bfd", "#ff8a3d",
+                                                "#2ed3a6", "#b45cff", "#ffd23d"][index % 6]
+                                    }
+                                    PlasmaComponents.Label {
+                                        text: modelData.label
+                                        elide: Text.ElideRight
+                                        Layout.fillWidth: true
+                                        font.pointSize: Kirigami.Theme.smallFont.pointSize
+                                    }
+                                    PlasmaComponents.Label {
+                                        text: modelData.share_30d_percent.toFixed(1) + "%"
+                                        font.bold: true
+                                        font.pointSize: Kirigami.Theme.smallFont.pointSize
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+
+                // Provider quota cards (GPT / Claude / Gemini / ...)
+                Repeater {
+                    model: root.quotaProviders()
+                    delegate: SteveCard { cfgTheme: root.themeName; cfgGlass: root.cfg.glassIntensity
+                    PlasmaExtras.Heading {
+                        level: 3
+                        text: {
+                            return modelData.name + i18n(" 額度")
+                                + (modelData.plan ? " (" + modelData.plan + ")" : "");
+                        }
+                    }
+                    Repeater {
+                        model: modelData.rate_limits
+                        delegate: ColumnLayout {
+                            Layout.fillWidth: true
+                            spacing: 4
+                            RowLayout {
+                                Layout.fillWidth: true
+                                PlasmaComponents.Label {
+                                    text: modelData.label
+                                    Layout.fillWidth: true
+                                }
+                                PlasmaComponents.Label {
+                                    text: Math.round(modelData.used_percent) + "%"
+                                    font.bold: true
+                                    color: root.pctColor(modelData.used_percent)
+                                }
+                            }
+                            PlasmaComponents.Label {
+                                visible: modelData.resets_at !== null
+                                    && modelData.resets_at !== undefined
+                                text: {
+                                    if (!modelData.resets_at) return "";
+                                    var reset = new Date(modelData.resets_at);
+                                    var mins = Math.max(0, Math.round(
+                                        (reset - new Date()) / 60000));
+                                    var when = modelData.resets_at
+                                        .replace("T", " ").slice(5, 16);
+                                    return i18n("%1 重置（約 %2 小時 %3 分後）",
+                                                when, Math.floor(mins / 60),
+                                                mins % 60);
+                                }
+                                opacity: root.secondaryOpacity
+                                font.pointSize: Kirigami.Theme.smallFont.pointSize
+                            }
+                            Rectangle {
+                                Layout.fillWidth: true
+                                height: 6
+                                radius: 3
+                                color: Qt.rgba(Kirigami.Theme.textColor.r,
+                                               Kirigami.Theme.textColor.g,
+                                               Kirigami.Theme.textColor.b, 0.15)
+                                Rectangle {
+                                    width: parent.width
+                                        * Math.min(1, modelData.used_percent / 100)
+                                    height: parent.height
+                                    radius: 3
+                                    color: root.pctColor(modelData.used_percent)
+                                }
+                            }
+                        }
+                    }
+                    }
+                }
+
+                // Ranking tabs: models / places / sessions
+                SteveCard { cfgTheme: root.themeName; cfgGlass: root.cfg.glassIntensity
+                    visible: root.report !== null
+                    RowLayout {
+                        Layout.fillWidth: true
+                        spacing: 6
+                        Repeater {
+                            model: [i18n("模型"), i18n("專案"), i18n("Session")]
+                            delegate: PlasmaComponents.Button {
+                                text: modelData
+                                checkable: true
+                                checked: root.rankTab === index
+                                flat: true
+                                opacity: checked || hovered ? 1 : 0.82
+                                Layout.fillWidth: true
+                                Layout.minimumHeight: 44
+                                background: Rectangle {
+                                    id: rankGlaze
+                                    radius: 10
+                                    color: parent.checked ? root.glazeChecked
+                                        : parent.hovered ? root.glazeHover
+                                        : Qt.rgba(1, 1, 1, 0.04)
+                                    border.width: 1
+                                    border.color: parent.checked
+                                        ? Qt.rgba(root.accent.r, root.accent.g,
+                                                  root.accent.b,
+                                                  0.25 + 0.35 * root.materialIntensity)
+                                        : Qt.rgba(1, 1, 1, 0.08)
+                                    Rectangle {
+                                        anchors.top: parent.top
+                                        anchors.left: parent.left
+                                        anchors.right: parent.right
+                                        anchors.topMargin: 1
+                                        anchors.leftMargin: 12
+                                        anchors.rightMargin: 12
+                                        height: 1
+                                        color: Qt.rgba(1, 1, 1,
+                                            (rankGlaze.parent.checked ? 0.35 : 0.12)
+                                            * root.materialIntensity)
+                                    }
+                                }
+                                onClicked: { root.clickFeedback(); root.rankTab = index; }
+                            }
+                        }
+                    }
+                    Repeater {
+                        model: root.report ? (root.rankTab === 0
+                            ? root.report.top_models
+                            : root.rankTab === 1
+                                ? root.report.top_places
+                                : root.report.top_sessions).slice(0, 5) : []
+                        delegate: ColumnLayout {
+                            Layout.fillWidth: true
+                            spacing: 4
+                            RowLayout {
+                                Layout.fillWidth: true
+                                spacing: 8
+                                PlasmaComponents.Label {
+                                    text: (index + 1) + ". " + modelData.label
+                                    elide: Text.ElideRight
+                                    Layout.fillWidth: true
+                                    font.bold: true
+                                }
+                                PlasmaComponents.Label {
+                                    text: root.fmt(modelData.periods["30d"].total)
+                                        + " · " + modelData.share_30d_percent.toFixed(1) + "%"
+                                }
+                            }
+                            PlasmaComponents.Label {
+                                text: modelData.provider
+                                    + i18n(" · 今天 ") + root.fmt(modelData.periods.today.total)
+                                    + (modelData.detail && modelData.detail !== modelData.label
+                                        ? " · " + modelData.detail : "")
+                                opacity: root.secondaryOpacity
+                                elide: Text.ElideRight
+                                Layout.fillWidth: true
+                                font.pointSize: Kirigami.Theme.smallFont.pointSize
+                            }
+                            Rectangle {
+                                Layout.fillWidth: true
+                                height: 5
+                                radius: 3
+                                color: Qt.rgba(Kirigami.Theme.textColor.r,
+                                               Kirigami.Theme.textColor.g,
+                                               Kirigami.Theme.textColor.b, 0.12)
+                                Rectangle {
+                                    width: parent.width
+                                        * Math.min(1, modelData.share_30d_percent / 100)
+                                    height: parent.height
+                                    radius: 3
+                                    gradient: Gradient {
+                                        orientation: Gradient.Horizontal
+                                        GradientStop { position: 0; color: root.accent }
+                                        GradientStop { position: 1
+                                            color: Qt.lighter(root.accent, 1.35) }
+                                    }
+                                    Behavior on width {
+                                        NumberAnimation {
+                                            duration: 250
+                                            easing.type: Easing.OutCubic
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+
+                // Providers card
+                SteveCard { cfgTheme: root.themeName; cfgGlass: root.cfg.glassIntensity
+                    visible: root.report !== null
+                    PlasmaExtras.Heading { level: 3; text: i18n("各來源") }
+                    Repeater {
+                        model: root.activeProviders()
+                        delegate: ColumnLayout {
+                            Layout.fillWidth: true
+                            spacing: 4
+                            Rectangle {
+                                visible: index > 0
+                                Layout.fillWidth: true
+                                height: 1
+                                color: Qt.rgba(Kirigami.Theme.textColor.r,
+                                               Kirigami.Theme.textColor.g,
+                                               Kirigami.Theme.textColor.b, 0.08)
+                            }
+                            RowLayout {
+                                Layout.fillWidth: true
+                                spacing: 8
+                                PlasmaComponents.Label {
+                                    text: modelData.name
+                                    font.bold: true
+                                    Layout.fillWidth: true
+                                    elide: Text.ElideRight
+                                }
+                                PlasmaComponents.Label {
+                                    text: root.fmt(modelData.periods.today.total)
+                                    font.bold: true
+                                }
+                            }
+                            PlasmaComponents.Label {
+                                text: i18n("7 天 ") + root.fmt(modelData.periods["7d"].total)
+                                    + i18n(" · 30 天 ") + root.fmt(modelData.periods["30d"].total)
+                                    + (modelData.note.length > 0 ? " · " + modelData.note : "")
+                                opacity: root.secondaryOpacity
+                                wrapMode: Text.WordWrap
+                                Layout.fillWidth: true
+                                font.pointSize: Kirigami.Theme.smallFont.pointSize
+                            }
+                            Repeater {
+                                model: (modelData.models || []).slice(0, 3)
+                                delegate: PlasmaComponents.Label {
+                                    text: "  " + modelData.label + " — "
+                                        + root.fmt(modelData.periods["30d"].total)
+                                        + " (" + modelData.share_30d_percent.toFixed(1) + "%)"
+                                    opacity: 0.85
+                                    elide: Text.ElideRight
+                                    Layout.fillWidth: true
+                                    font.pointSize: Kirigami.Theme.smallFont.pointSize
+                                }
+                            }
+                        }
+                    }
+                }
+
+                PlasmaComponents.Label {
+                    visible: root.inactiveProviderNames().length > 0
+                    text: root.inactiveProviderNames() + i18n("：近 30 天無紀錄或未設定")
+                    opacity: root.secondaryOpacity
+                    wrapMode: Text.WordWrap
+                    Layout.fillWidth: true
+                    font.pointSize: Kirigami.Theme.smallFont.pointSize
+                }
+
+                PlasmaComponents.Label {
+                    visible: root.report !== null
+                    text: root.report
+                        ? i18n("更新於 %1 · 本機紀錄＋已設定的 Admin API",
+                               root.report.generated_at.replace("T", " ").slice(0, 19))
+                        : ""
+                    opacity: root.secondaryOpacity
+                    font.pointSize: Kirigami.Theme.smallFont.pointSize
+                }
+            }
+
+            RowLayout {
+                id: musicColumn
+                visible: root.panelMode === 1
+                width: flick.width - 40
+                x: 20
+                y: 8
+                spacing: 24
+
+                ColumnLayout {
+                    Layout.fillWidth: false
+                    Layout.preferredWidth: (flick.width - 56) * 0.56
+                    Layout.alignment: Qt.AlignTop
+                    spacing: 16
+                    PlasmaComponents.Label {
+                        visible: !root.nowPlaying
+                        text: i18n("沒有偵測到播放中的音樂（Spotify 或其他 MPRIS 播放器）")
+                        wrapMode: Text.WordWrap
+                        Layout.fillWidth: true
+                    }
+                    RowLayout {
+                        visible: root.nowPlaying !== null
+                        Layout.fillWidth: true
+                        spacing: 16
+                        Rectangle {
+                            Layout.preferredWidth: 128 * root.uiScale
+                            Layout.preferredHeight: 128 * root.uiScale
+                            radius: 12
+                            clip: true
+                            color: "#2c2c2e"
+                            border.width: 1
+                            border.color: Qt.rgba(1, 1, 1, 0.25)
+                            Image {
+                                anchors.fill: parent
+                                source: root.nowPlaying ? root.coverUrl : ""
+                                fillMode: Image.PreserveAspectCrop
+                            }
+                            PlasmaComponents.Label {
+                                anchors.centerIn: parent
+                                visible: !root.nowPlaying || !root.coverUrl
+                                text: "\u266A"
+                                font.pixelSize: 40
+                                color: Qt.rgba(1, 1, 1, 0.4)
+                            }
+                        }
+                        ColumnLayout {
+                            Layout.fillWidth: true
+                            spacing: 2
+                            PlasmaComponents.Label {
+                                text: root.nowPlaying ? root.nowPlaying.title : ""
+                                font.family: "Inter, Noto Sans CJK TC, sans-serif"
+                                font.weight: Font.DemiBold
+                                font.pixelSize: 17 * root.uiScale
+                                color: "#ffffff"
+                                elide: Text.ElideRight
+                                Layout.fillWidth: true
+                            }
+                            PlasmaComponents.Label {
+                                text: root.nowPlaying
+                                    ? root.nowPlaying.artist : ""
+                                font.family: "Inter, Noto Sans CJK TC, sans-serif"
+                                font.pixelSize: 13 * root.uiScale
+                                color: Qt.rgba(1, 1, 1, 0.55)
+                                elide: Text.ElideRight
+                                Layout.fillWidth: true
+                            }
+                            RowLayout {
+                                spacing: 5
+                                Kirigami.Icon {
+                                    source: root.nowPlaying
+                                        && root.nowPlaying.player === "spotify"
+                                        ? "spotify" : "audio-x-generic"
+                                    Layout.preferredWidth: 14 * root.uiScale
+                                    Layout.preferredHeight: 14 * root.uiScale
+                                    opacity: 0.7
+                                }
+                                PlasmaComponents.Label {
+                                    text: root.nowPlaying
+                                        ? (root.nowPlaying.player === "spotify"
+                                            ? "Spotify"
+                                            : root.nowPlaying.player) : ""
+                                    font.family: "Inter, Noto Sans CJK TC, sans-serif"
+                                    font.pixelSize: 11 * root.uiScale
+                                    color: Qt.rgba(1, 1, 1, 0.4)
+                                }
+                            }
+                            PlasmaComponents.Label {
+                                visible: false
+                                text: root.nowPlaying
+                                    ? root.fmtTime(root.localPosition) + " / "
+                                        + root.fmtTime(root.nowPlaying.length) : ""
+                                opacity: root.secondaryOpacity
+                                font.pointSize: Kirigami.Theme.smallFont.pointSize
+                            }
+                        }
+                    }
+                    Rectangle {
+                        id: seekBar
+                        visible: root.nowPlaying !== null
+                        Layout.fillWidth: true
+                        height: 28
+                        color: "transparent"
+                        Rectangle {
+                            anchors.verticalCenter: parent.verticalCenter
+                            width: parent.width
+                            height: 4
+                            radius: 2
+                            color: Qt.rgba(1, 1, 1, 0.2)
+                        }
+                        MouseArea {
+                            anchors.fill: parent
+                            cursorShape: Qt.PointingHandCursor
+                            preventStealing: true
+                            onPressed: function (mouse) { seekTo(mouse.x, false); }
+                            onPositionChanged: function (mouse) {
+                                if (pressed) seekTo(mouse.x, false);
+                            }
+                            onReleased: function (mouse) { seekTo(mouse.x, true); }
+                            function seekTo(x, commit) {
+                                var mouse = { x: x };
+                                if (!root.nowPlaying
+                                        || root.nowPlaying.length <= 0)
+                                    return;
+                                var target = mouse.x / seekBar.width
+                                    * root.nowPlaying.length;
+                                root.localPosition = target;
+                                if (commit) musicExecutable.connectSource(
+                                    "# seek " + Date.now() + "\n"
+                                    + "playerctl position "
+                                    + target.toFixed(1));
+                            }
+                        }
+                        Rectangle {
+                            width: parent.width * (root.nowPlaying
+                                && root.nowPlaying.length > 0
+                                ? Math.min(1, root.localPosition
+                                               / root.nowPlaying.length) : 0)
+                            height: 4
+                            anchors.verticalCenter: parent.verticalCenter
+                            radius: 2
+                            color: "#ffffff"
+                        }
+                    }
+                    PlasmaComponents.Label {
+                        visible: root.nowPlaying !== null
+                        Layout.alignment: Qt.AlignRight
+                        text: root.nowPlaying
+                            ? "-" + root.fmtTime(Math.max(0,
+                                root.nowPlaying.length - root.localPosition))
+                            : ""
+                        opacity: root.secondaryOpacity
+                        font.pointSize: Kirigami.Theme.smallFont.pointSize
+                    }
+                    RowLayout {
+                        visible: root.nowPlaying !== null
+                        Layout.alignment: Qt.AlignHCenter
+                        spacing: 36
+                        PlasmaComponents.ToolButton {
+                            icon.name: "media-skip-backward"
+                            flat: true
+                            Layout.preferredWidth: 64 * root.uiScale
+                            Layout.preferredHeight: 64 * root.uiScale
+                            onClicked: { root.clickFeedback(); seekExecutable.connectSource(
+                                "playerctl -p " + root.nowPlaying.player
+                                + " previous # " + Date.now()); }
+                        }
+                        PlasmaComponents.ToolButton {
+                            icon.name: root.nowPlaying
+                                && root.nowPlaying.status === "Playing"
+                                ? "media-playback-pause" : "media-playback-start"
+                            flat: true
+                            Layout.preferredWidth: 72 * root.uiScale
+                            Layout.preferredHeight: 72 * root.uiScale
+                            onClicked: {
+                                root.clickFeedback();
+                                var np = root.nowPlaying;
+                                np.status = np.status === "Playing"
+                                    ? "Paused" : "Playing";
+                                root.nowPlaying = np;
+                                seekExecutable.connectSource(
+                                    "playerctl -p " + np.player
+                                    + " play-pause # " + Date.now());
+                            }
+                        }
+                        PlasmaComponents.ToolButton {
+                            icon.name: "media-skip-forward"
+                            flat: true
+                            Layout.preferredWidth: 64 * root.uiScale
+                            Layout.preferredHeight: 64 * root.uiScale
+                            onClicked: { root.clickFeedback(); seekExecutable.connectSource(
+                                "playerctl -p " + root.nowPlaying.player
+                                + " next # " + Date.now()); }
+                        }
+                    }
+                }
+
+                ColumnLayout {
+                    visible: root.nowPlaying !== null
+                    Layout.fillWidth: false
+                    Layout.preferredWidth: (flick.width - 56) * 0.42
+                    Layout.alignment: Qt.AlignTop
+                    spacing: 8
+                    PlasmaComponents.Label {
+                        visible: root.lyricLines.length === 0
+                        text: i18n("找不到歌詞")
+                        Layout.alignment: Qt.AlignHCenter
+                        color: Qt.rgba(1, 1, 1, 0.35)
+                    }
+                    Repeater {
+                        model: root.lyricLines
+                        delegate: PlasmaComponents.Label {
+                            property int cur: root.currentLyricIndex()
+                            visible: cur < 0 || (index >= cur - 2
+                                                 && index <= cur + 4)
+                            text: modelData.text
+                            wrapMode: Text.WordWrap
+                            Layout.fillWidth: true
+                            font.family: "Inter, Noto Sans CJK TC, sans-serif"
+                            font.weight: index === cur
+                                ? Font.DemiBold : Font.Normal
+                            font.pixelSize: (index === cur ? 18 : 15) * root.uiScale
+                            color: index === cur
+                                ? "#ffffff" : Qt.rgba(1, 1, 1, 0.55)
+                            opacity: index === cur ? 1
+                                : Math.max(0.6, 1 - Math.abs(index - cur) * 0.12)
+                            layer.enabled: index === cur
+                            layer.effect: DropShadow {
+                                radius: 14
+                                samples: 29
+                                color: Qt.rgba(1, 1, 1,
+                                    index === cur
+                                        ? 0.9 * root.materialIntensity : 0)
+                                horizontalOffset: 0
+                                verticalOffset: 0
+                            }
+                            Behavior on opacity {
+                                NumberAnimation { duration: 350
+                                    easing.type: Easing.OutCubic }
+                            }
+                            Behavior on font.pixelSize {
+                                NumberAnimation { duration: 350
+                                    easing.type: Easing.OutCubic }
+                            }
+                            MouseArea {
+                                anchors.fill: parent
+                                preventStealing: true
+                                cursorShape: Qt.PointingHandCursor
+                                onClicked: {
+                                    root.clickFeedback();
+                                    root.localPosition = modelData.time;
+                                    seekExecutable.connectSource(
+                                        "playerctl -p "
+                                        + root.nowPlaying.player
+                                        + " position "
+                                        + modelData.time.toFixed(2)
+                                        + " # " + Date.now());
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        }
+    }
+}

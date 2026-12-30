@@ -5,6 +5,8 @@ set -euo pipefail
 cd "$(dirname "$0")"
 export PATH="$HOME/.cargo/bin:$PATH"
 
+python3 packaging/check-qml.py plasmoid overlay
+
 VERSION="$(grep -m1 '^version' rust/Cargo.toml | cut -d'"' -f2)"
 PKG="tokensteve"
 ARCH="amd64"
@@ -22,10 +24,22 @@ mkdir -p "$STAGE/DEBIAN" \
 
 install -m 0755 rust/target/release/tokensteve "$STAGE/usr/bin/tokensteve"
 install -m 0755 packaging/tokensteve-terminal.sh "$STAGE/usr/lib/tokensteve/terminal.sh"
+install -m 0755 packaging/tokensteve-notify.sh "$STAGE/usr/lib/tokensteve/tokensteve-notify.sh"
+mkdir -p "$STAGE/usr/lib/systemd/user"
+install -m 0644 packaging/tokensteve-notify.service "$STAGE/usr/lib/systemd/user/tokensteve-notify.service"
 cp -r plasmoid/org.tokensteve.widget "$STAGE/usr/share/plasma/plasmoids/"
+mkdir -p "$STAGE/usr/share/tokensteve/overlay"
+install -m 0644 overlay/main.qml "$STAGE/usr/share/tokensteve/overlay/main.qml"
+install -m 0644 overlay/SteveCard.qml "$STAGE/usr/share/tokensteve/overlay/SteveCard.qml"
+mkdir -p "$STAGE/usr/share/tokensteve/overlay/images"
+cp plasmoid/org.tokensteve.widget/contents/images/steve-*.png plasmoid/org.tokensteve.widget/contents/images/steve.gif "$STAGE/usr/share/tokensteve/overlay/images/"
+install -m 0644 packaging/tokensteve-overlay.desktop "$STAGE/usr/share/applications/tokensteve-overlay.desktop"
+install -m 0755 overlay/tokensteve-overlay-bin "$STAGE/usr/bin/tokensteve-overlay"
 install -m 0644 packaging/tokensteve.desktop \
     "$STAGE/usr/share/applications/tokensteve.desktop"
 install -m 0644 README.md "$STAGE/usr/share/doc/${PKG}/README.md"
+install -m 0644 README.zh-TW.md "$STAGE/usr/share/doc/${PKG}/README.zh-TW.md"
+install -m 0644 LICENSE "$STAGE/usr/share/doc/${PKG}/copyright"
 install -m 0644 DESIGN.md "$STAGE/usr/share/doc/${PKG}/DESIGN.md"
 install -m 0644 packaging/cover.png "$STAGE/usr/share/doc/${PKG}/cover.png"
 for size in 16 22 32 48 64 128 256 512; do
@@ -33,7 +47,7 @@ for size in 16 22 32 48 64 128 256 512; do
     mkdir -p "$dir"
     install -m 0644 "packaging/icons/tokensteve-${size}.png" "$dir/tokensteve.png"
 done
-find "$STAGE/usr/share/plasma" -type f -exec chmod 0644 {} +
+find "$STAGE/usr/share/plasma" "$STAGE/usr/share/tokensteve" -type f -exec chmod 0644 {} +
 
 INSTALLED_SIZE="$(du -sk "$STAGE" | cut -f1)"
 cat > "$STAGE/DEBIAN/control" <<EOF
@@ -43,7 +57,7 @@ Section: utils
 Priority: optional
 Architecture: ${ARCH}
 Installed-Size: ${INSTALLED_SIZE}
-Depends: plasma-workspace, qml6-module-org-kde-plasma-plasma5support, curl, sqlite3, libc6
+Depends: plasma-workspace, qml6-module-org-kde-plasma-plasma5support, qml6-module-org-kde-layershell, curl, sqlite3, playerctl, libc6
 Conflicts: ai-token-monitor
 Replaces: ai-token-monitor
 Maintainer: TokenSteve contributors <noreply@example.invalid>

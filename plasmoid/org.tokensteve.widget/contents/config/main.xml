@@ -18,7 +18,7 @@
       <default>true</default>
     </entry>
     <entry name="theme" type="String">
-      <label>Panel theme: glass, navy, orange or light</label>
+      <label>Panel theme: black (Tokamak), glass, navy, orange or light</label>
       <default>black</default>
     </entry>
     <entry name="petMode" type="String">
@@ -38,11 +38,15 @@
       <default>normal</default>
     </entry>
     <entry name="glassIntensity" type="Int">
-      <label>Liquid Glass specular intensity 0-100</label>
+      <label>Tokamak Frost/Glaze specular intensity 0-100</label>
       <default>60</default>
     </entry>
     <entry name="soundFeedback" type="Bool">
       <label>Play click sound on button presses</label>
+      <default>true</default>
+    </entry>
+    <entry name="showPctText" type="Bool">
+      <label>Show percent number next to ring</label>
       <default>true</default>
     </entry>
     <entry name="animateSteve" type="Bool">

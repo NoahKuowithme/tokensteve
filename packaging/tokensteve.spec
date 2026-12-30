@@ -1,5 +1,5 @@
 Name:           tokensteve
-Version:        0.17.2
+Version:        0.32.42
 Release:        1%{?dist}
 Summary:        AI token usage monitor with KDE Plasma panel widget
 License:        MIT
@@ -27,6 +27,8 @@ for size in 16 22 32 48 64 128 256 512; do
 done
 
 %files
+%license LICENSE
+%doc README.md README.zh-TW.md
 %{_bindir}/tokensteve
 %{_datadir}/plasma/plasmoids/org.tokensteve.widget
 %{_datadir}/applications/tokensteve.desktop

@@ -16,7 +16,7 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::time::{SystemTime, UNIX_EPOCH};
 
-const VERSION: &str = "0.32.16";
+const VERSION: &str = "0.33.7";
 const CACHE_VERSION: u64 = 1;
 const PERIODS: [&str; 3] = ["today", "7d", "30d"];
 const PERIOD_LIMITS: [i64; 3] = [0, 6, 29];
@@ -2093,19 +2093,13 @@ fn fetch_gpt_quota(refresh: bool) -> Option<Value> {
         Ok(v) if !v.is_empty() => PathBuf::from(v),
         _ => home_dir().join(".codex"),
     };
-    let text = std::fs::read_to_string(codex_home.join("auth.json")).ok()?;
-    let auth: Value = serde_json::from_str(&text).ok()?;
-    let tokens = auth.get("tokens")?;
-    let access = tokens.get("access_token")?.as_str()?.to_string();
-    if access.is_empty() {
-        return None;
-    }
-    let account_id = tokens
-        .get("account_id")
-        .and_then(|v| v.as_str())
-        .unwrap_or("")
-        .to_string();
-    api_cache("gpt-quota", refresh, || {
+    let auth_path = codex_home.join("auth.json");
+    let text = std::fs::read_to_string(&auth_path).ok()?;
+    let mut auth: Value = serde_json::from_str(&text).ok()?;
+    let account_id = auth.get("tokens")
+        .and_then(|t| t.get("account_id"))
+        .and_then(|v| v.as_str()).unwrap_or("").to_string();
+    let query = |access: &str| -> Option<Value> {
         let mut headers = vec![
             format!("Authorization: Bearer {access}"),
             "User-Agent: codex_cli_rs".to_string(),
@@ -2114,9 +2108,65 @@ fn fetch_gpt_quota(refresh: bool) -> Option<Value> {
         if !account_id.is_empty() {
             headers.push(format!("ChatGPT-Account-Id: {account_id}"));
         }
-        curl_json("https://chatgpt.com/backend-api/wham/usage", &headers)
-    })
-    .ok()
+        curl_json("https://chatgpt.com/backend-api/wham/usage", &headers).ok()
+            .filter(|v| v.get("rate_limit").is_some())
+    };
+    let access = auth.get("tokens")
+        .and_then(|t| t.get("access_token"))
+        .and_then(|v| v.as_str()).unwrap_or("").to_string();
+    if !access.is_empty() {
+        if let Some(v) = api_cache("gpt-quota", refresh, || {
+            query(&access).ok_or_else(|| "quota query failed".to_string())
+        }).ok().filter(|v| v.get("rate_limit").is_some()) {
+            return Some(v);
+        }
+    }
+    // Access token expired: refresh it like the Codex CLI would.
+    let refresh_token = auth.get("tokens")
+        .and_then(|t| t.get("refresh_token"))
+        .and_then(|v| v.as_str()).unwrap_or("").to_string();
+    if refresh_token.is_empty() {
+        return None;
+    }
+    let body = json!({
+        "client_id": "app_EMoamEEZ73f0CkXaXp7hrann",
+        "grant_type": "refresh_token",
+        "refresh_token": refresh_token,
+        "scope": "openid profile email",
+    }).to_string();
+    let resp = match curl_json_post(
+        "https://auth.openai.com/oauth/token", &[], &body) {
+        Ok(v) => v,
+        Err(e) => {
+            eprintln!("tokensteve: codex token refresh failed: {e}");
+            return None;
+        }
+    };
+    if resp.get("access_token").is_none() {
+        eprintln!("tokensteve: codex token refresh rejected: {}",
+            resp.get("error").map(|v| v.to_string()).unwrap_or_default());
+        return None;
+    }
+    let new_access = resp.get("access_token")?.as_str()?.to_string();
+    if let Some(tokens) = auth.get_mut("tokens").and_then(|t| t.as_object_mut()) {
+        tokens.insert("access_token".into(), json!(new_access));
+        if let Some(rt) = resp.get("refresh_token").and_then(|v| v.as_str()) {
+            tokens.insert("refresh_token".into(), json!(rt));
+        }
+        if let Some(idt) = resp.get("id_token").and_then(|v| v.as_str()) {
+            tokens.insert("id_token".into(), json!(idt));
+        }
+    }
+    if let Ok(serialized) = serde_json::to_string_pretty(&auth) {
+        let _ = std::fs::write(&auth_path, serialized);
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            let _ = std::fs::set_permissions(
+                &auth_path, std::fs::Permissions::from_mode(0o600));
+        }
+    }
+    query(&new_access)
 }
 
 fn apply_gpt_quota(provider: &mut Provider, refresh: bool) {
@@ -2237,21 +2287,14 @@ fn apply_claude_quota(provider: &mut Provider, refresh: bool) {
         Ok(v) if !v.is_empty() => PathBuf::from(v),
         _ => home_dir().join(".claude"),
     };
-    let Ok(text) = std::fs::read_to_string(base.join(".credentials.json")) else {
+    let cred_path = base.join(".credentials.json");
+    let Ok(text) = std::fs::read_to_string(&cred_path) else {
         return;
     };
-    let Ok(creds) = serde_json::from_str::<Value>(&text) else {
+    let Ok(mut creds) = serde_json::from_str::<Value>(&text) else {
         return;
     };
-    let Some(access) = creds
-        .get("claudeAiOauth")
-        .and_then(|o| o.get("accessToken"))
-        .and_then(|v| v.as_str())
-        .map(|s| s.to_string())
-    else {
-        return;
-    };
-    let Ok(usage) = api_cache("claude-quota", refresh, || {
+    let query = |access: &str| -> Option<Value> {
         curl_json(
             "https://api.anthropic.com/api/oauth/usage",
             &[
@@ -2259,10 +2302,60 @@ fn apply_claude_quota(provider: &mut Provider, refresh: bool) {
                 "anthropic-beta: oauth-2025-04-20".to_string(),
                 "Accept: application/json".to_string(),
             ],
-        )
-    }) else {
-        return;
+        ).ok().filter(|v| v.get("five_hour").is_some())
     };
+    let access = creds.get("claudeAiOauth")
+        .and_then(|o| o.get("accessToken"))
+        .and_then(|v| v.as_str()).unwrap_or("").to_string();
+    let mut usage = if access.is_empty() { None } else {
+        api_cache("claude-quota", refresh, || {
+            query(&access).ok_or_else(|| "quota query failed".to_string())
+        }).ok().filter(|v| v.get("five_hour").is_some())
+    };
+    if usage.is_none() {
+        let refresh_token = creds.get("claudeAiOauth")
+            .and_then(|o| o.get("refreshToken"))
+            .and_then(|v| v.as_str()).unwrap_or("").to_string();
+        if !refresh_token.is_empty() {
+            let body = json!({
+                "grant_type": "refresh_token",
+                "refresh_token": refresh_token,
+                "client_id": "9d1c250a-e61b-44d9-88ed-5944d1962f5e",
+            }).to_string();
+            if let Ok(resp) = curl_json_post(
+                "https://console.anthropic.com/v1/oauth/token", &[], &body) {
+                if let Some(new_access) = resp.get("access_token")
+                    .and_then(|v| v.as_str()) {
+                    if let Some(o) = creds.get_mut("claudeAiOauth")
+                        .and_then(|o| o.as_object_mut()) {
+                        o.insert("accessToken".into(), json!(new_access));
+                        if let Some(rt) = resp.get("refresh_token")
+                            .and_then(|v| v.as_str()) {
+                            o.insert("refreshToken".into(), json!(rt));
+                        }
+                        if let Some(exp) = resp.get("expires_in")
+                            .and_then(|v| v.as_i64()) {
+                            o.insert("expiresAt".into(),
+                                json!((now_epoch() + exp) * 1000));
+                        }
+                    }
+                    if let Ok(serialized) = serde_json::to_string_pretty(&creds) {
+                        let _ = std::fs::write(&cred_path, serialized);
+                        #[cfg(unix)]
+                        {
+                            use std::os::unix::fs::PermissionsExt;
+                            let _ = std::fs::set_permissions(&cred_path,
+                                std::fs::Permissions::from_mode(0o600));
+                        }
+                    }
+                    usage = query(new_access);
+                } else {
+                    eprintln!("tokensteve: claude token refresh rejected");
+                }
+            }
+        }
+    }
+    let Some(usage) = usage else { return; };
     for (key, label) in [("five_hour", "5 小時"), ("seven_day", "每週")] {
         if let Some(window) = usage.get(key) {
             if window.is_object() {
@@ -2330,42 +2423,76 @@ fn apply_gemini_quota(provider: &mut Provider, refresh: bool) {
         return;
     }
     let path = home_dir().join(".gemini").join("oauth_creds.json");
-    let Ok(text) = std::fs::read_to_string(path) else {
+    let Ok(text) = std::fs::read_to_string(&path) else {
         return;
     };
-    let Ok(creds) = serde_json::from_str::<Value>(&text) else {
+    let Ok(mut creds) = serde_json::from_str::<Value>(&text) else {
         return;
     };
-    let Some(access) = creds
-        .get("access_token")
-        .and_then(|v| v.as_str())
-        .map(|s| s.to_string())
-    else {
-        return;
-    };
-    let headers = vec![
-        format!("Authorization: Bearer {access}"),
-        "Accept: application/json".to_string(),
-    ];
-    let Ok(quota) = api_cache("gemini-quota", refresh, || {
+    let query = |access: &str| -> Option<Value> {
+        let headers = vec![
+            format!("Authorization: Bearer {access}"),
+            "Accept: application/json".to_string(),
+        ];
         let load = curl_json_post(
             "https://cloudcode-pa.googleapis.com/v1internal:loadCodeAssist",
             &headers,
             "{\"metadata\":{\"ideType\":\"IDE_UNSPECIFIED\",\"platform\":\"PLATFORM_UNSPECIFIED\",\"pluginType\":\"GEMINI\"}}",
-        )?;
-        let project = load
-            .get("cloudaicompanionProject")
-            .and_then(|v| v.as_str())
-            .unwrap_or("")
-            .to_string();
+        ).ok()?;
+        let project = load.get("cloudaicompanionProject")
+            .and_then(|v| v.as_str()).unwrap_or("").to_string();
         curl_json_post(
             "https://cloudcode-pa.googleapis.com/v1internal:retrieveUserQuota",
             &headers,
             &format!("{{\"project\":\"{project}\"}}"),
-        )
-    }) else {
-        return;
+        ).ok().filter(|v| v.get("buckets").is_some())
     };
+    let access = creds.get("access_token")
+        .and_then(|v| v.as_str()).unwrap_or("").to_string();
+    let mut quota = if access.is_empty() { None } else {
+        api_cache("gemini-quota", refresh, || {
+            query(&access).ok_or_else(|| "quota query failed".to_string())
+        }).ok().filter(|v| v.get("buckets").is_some())
+    };
+    if quota.is_none() {
+        let refresh_token = creds.get("refresh_token")
+            .and_then(|v| v.as_str()).unwrap_or("").to_string();
+        if !refresh_token.is_empty() {
+            let body = json!({
+                "client_id": std::env::var("TOKENSTEVE_GEMINI_CLIENT_ID").unwrap_or_default(),
+                "client_secret": std::env::var("TOKENSTEVE_GEMINI_CLIENT_SECRET").unwrap_or_default(),
+                "grant_type": "refresh_token",
+                "refresh_token": refresh_token,
+            }).to_string();
+            if let Ok(resp) = curl_json_post(
+                "https://oauth2.googleapis.com/token", &[], &body) {
+                if let Some(new_access) = resp.get("access_token")
+                    .and_then(|v| v.as_str()) {
+                    if let Some(o) = creds.as_object_mut() {
+                        o.insert("access_token".into(), json!(new_access));
+                        if let Some(exp) = resp.get("expires_in")
+                            .and_then(|v| v.as_i64()) {
+                            o.insert("expiry_date".into(),
+                                json!((now_epoch() + exp) * 1000));
+                        }
+                    }
+                    if let Ok(serialized) = serde_json::to_string_pretty(&creds) {
+                        let _ = std::fs::write(&path, serialized);
+                        #[cfg(unix)]
+                        {
+                            use std::os::unix::fs::PermissionsExt;
+                            let _ = std::fs::set_permissions(&path,
+                                std::fs::Permissions::from_mode(0o600));
+                        }
+                    }
+                    quota = query(new_access);
+                } else {
+                    eprintln!("tokensteve: gemini token refresh rejected");
+                }
+            }
+        }
+    }
+    let Some(quota) = quota else { return; };
     if let Some(buckets) = quota.get("buckets").and_then(|v| v.as_array()) {
         for bucket in buckets.iter().take(4) {
             let remaining = bucket

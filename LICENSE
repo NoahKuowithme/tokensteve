@@ -20,6 +20,11 @@ LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 
-Note: the Steve artwork bundled in release packages is fan art of a
-third-party character and is not covered by this license. Do not use it
-commercially.
+Note: the Steve artwork in this source tree (including the plasmoid
+images, the icons and cover under packaging/, and windows/steve.png)
+and the same artwork bundled in release packages is fan art of a
+third-party character and is not covered by this license. Do not use
+it commercially. This project is unofficial and is not affiliated
+with, endorsed by, or approved by Minecraft, Mojang Studios, or
+Microsoft; Minecraft and Steve are trademarks and characters of
+their respective owners.

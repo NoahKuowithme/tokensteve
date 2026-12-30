@@ -12,6 +12,7 @@ Kirigami.FormLayout {
     property alias cfg_voiceSteve: voiceSteveCheck.checked
     property alias cfg_notifyRefill: notifyRefillCheck.checked
     property alias cfg_soundFeedback: soundFeedbackCheck.checked
+    property alias cfg_showPctText: showPctTextCheck.checked
     property string cfg_compactMode: "today"
     property string cfg_theme: "black"
     property string cfg_petMode: "auto"
@@ -45,8 +46,8 @@ Kirigami.FormLayout {
         textRole: "text"
         valueRole: "value"
         model: [
-            { text: i18n("Apple 黑（預設）"), value: "black" },
-            { text: i18n("Liquid Glass"), value: "glass" },
+            { text: i18n("Tokamak（預設）"), value: "black" },
+            { text: i18n("Liquid Glass（舊）"), value: "glass" },
             { text: i18n("深藍儀表板"), value: "navy" },
             { text: i18n("深色亮橘"), value: "orange" },
             { text: i18n("Apple 淺色"), value: "light" }
@@ -57,7 +58,7 @@ Kirigami.FormLayout {
 
     QQC2.Slider {
         id: glassSlider
-        Kirigami.FormData.label: i18n("Liquid Glass 反光強度:")
+        Kirigami.FormData.label: i18n("Tokamak Frost / Glaze 反光強度:")
         from: 0
         to: 100
         stepSize: 5
@@ -123,6 +124,11 @@ Kirigami.FormLayout {
         wrapMode: Text.WordWrap
     }
 
+    QQC2.CheckBox {
+        id: showPctTextCheck
+        Kirigami.FormData.label: i18n("膠囊百分比數字:")
+        text: i18n("顯示 % 數字（關閉只留圓環）")
+    }
     QQC2.CheckBox {
         id: soundFeedbackCheck
         Kirigami.FormData.label: i18n("按鍵聲音回饋:")

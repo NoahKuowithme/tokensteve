@@ -1,6 +1,6 @@
 {
-  "version": "0.32.16",
-  "deb_url": "https://api.github.com/repos/NoahKuowithme/tokensteve/contents/dist/tokensteve_0.32.16_amd64.deb.b64",
-  "sha256": "ce44a27012ea39da780363d6f5b637371e93ab42e6b95266d53d0c2d71ddee24",
-  "notes": "歌詞過渡與反光、切歌淡入"
+  "version": "0.33.7",
+  "deb_url": "https://api.github.com/repos/NoahKuowithme/tokensteve/contents/dist/tokensteve_0.33.7_amd64.deb.b64",
+  "sha256": "5fd23306aba0818b7f65439e7be47fd9a00564188225b26badaadc67b15e4242",
+  "notes": "更新至 0.33.7"
 }

@@ -1,7 +1,7 @@
 name: tokensteve
 arch: amd64
 platform: linux
-version: 0.17.2
+version: 0.32.42
 maintainer: TokenSteve contributors <noreply@example.invalid>
 description: AI token usage monitor with KDE Plasma panel widget
 homepage: https://github.com/NoahKuowithme/tokensteve
@@ -20,3 +20,9 @@ contents:
     dst: /usr/share/applications/tokensteve.desktop
   - src: packaging/icons/tokensteve-256.png
     dst: /usr/share/icons/hicolor/256x256/apps/tokensteve.png
+  - src: LICENSE
+    dst: /usr/share/doc/tokensteve/copyright
+  - src: README.md
+    dst: /usr/share/doc/tokensteve/README.md
+  - src: README.zh-TW.md
+    dst: /usr/share/doc/tokensteve/README.zh-TW.md

@@ -1,0 +1,23 @@
+# Build output and release artifacts (publish separately, e.g. GitHub Releases;
+# do not commit them to the source tree)
+/build/
+/dist/
+/apt-repo/
+**/target/
+*.deb
+*.deb.b64
+*.AppImage
+*.rpm
+
+# Python test caches
+__pycache__/
+*.py[cod]
+
+# Local config / secrets (API keys live in ~/.config/tokensteve/, never here)
+.env
+/config.json
+
+# Editor / OS noise
+.DS_Store
+*.swp
+*~

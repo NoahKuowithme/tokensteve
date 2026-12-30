@@ -13,6 +13,7 @@ import org.kde.plasma.components 3.0 as PlasmaComponents
 import org.kde.plasma.extras as PlasmaExtras
 import org.kde.kirigami as Kirigami
 import org.kde.plasma.plasma5support as Plasma5Support
+import Qt5Compat.GraphicalEffects
 
 PlasmoidItem {
     id: root
@@ -72,6 +73,30 @@ PlasmoidItem {
     property string lyricTrack: ""
     property real localPosition: 0
 
+
+    property string coverTrack: ""
+    property string coverUrl: ""
+    function fetchCover() {
+        if (!root.nowPlaying) return;
+        if (root.nowPlaying.art) { root.coverUrl = root.nowPlaying.art; return; }
+        var key = root.nowPlaying.artist + "|" + root.nowPlaying.title;
+        if (key === root.coverTrack) return;
+        root.coverTrack = key;
+        root.coverUrl = "";
+        var xhr = new XMLHttpRequest();
+        var q = encodeURIComponent(root.nowPlaying.artist + " " + root.nowPlaying.title.replace(/\s*[\(\[].*$/, ""));
+        xhr.onreadystatechange = function () {
+            if (xhr.readyState !== XMLHttpRequest.DONE || xhr.status !== 200) return;
+            try {
+                var d = JSON.parse(xhr.responseText);
+                if (d.results && d.results.length && d.results[0].artworkUrl100)
+                    root.coverUrl = d.results[0].artworkUrl100.replace("100x100", "600x600");
+            } catch (e) {}
+        };
+        xhr.open("GET", "https://itunes.apple.com/search?term=" + q + "&entity=song&limit=1");
+        xhr.send();
+    }
+
     function fetchLyrics() {
         if (!root.nowPlaying) return;
         var key = root.nowPlaying.artist + "|" + root.nowPlaying.title;
@@ -81,7 +106,7 @@ PlasmoidItem {
         var xhr = new XMLHttpRequest();
         var url = "https://lrclib.net/api/get?artist_name="
             + encodeURIComponent(root.nowPlaying.artist)
-            + "&track_name=" + encodeURIComponent(root.nowPlaying.title);
+            + "&track_name=" + encodeURIComponent(root.nowPlaying.title.replace(/\s*[\(\[].*$/, ""));
         xhr.onreadystatechange = function () {
             if (xhr.readyState !== XMLHttpRequest.DONE || xhr.status !== 200)
                 return;
@@ -376,6 +401,14 @@ PlasmoidItem {
     }
 
     Plasma5Support.DataSource {
+        id: seekExecutable
+        engine: "executable"
+        connectedSources: []
+        onNewData: function(sourceName, data) {
+            seekExecutable.disconnectSource(sourceName);
+        }
+    }
+    Plasma5Support.DataSource {
         id: musicExecutable
         engine: "executable"
         connectedSources: []
@@ -384,7 +417,7 @@ PlasmoidItem {
             var stdout = (data["stdout"] || "").trim();
             if (stdout.length === 0) {
                 root.musicMiss = (root.musicMiss || 0) + 1;
-                if (root.musicMiss >= 3) root.nowPlaying = null;
+                if (root.musicMiss >= 6) root.nowPlaying = null;
                 return;
             }
             root.musicMiss = 0;
@@ -398,6 +431,7 @@ PlasmoidItem {
                 };
                 root.localPosition = root.nowPlaying.position;
                 root.fetchLyrics();
+                root.fetchCover();
             }
         }
     }
@@ -445,11 +479,12 @@ PlasmoidItem {
     }
 
     Timer {
-        interval: 1000
+        interval: 2000
         running: true
         repeat: true
         onTriggered: toastExecutable.connectSource(
-            "cat ~/.cache/tokensteve/notification.json 2>/dev/null")
+            "cat ~/.cache/tokensteve/notification.json 2>/dev/null # "
+            + Date.now())
     }
 
     Timer {
@@ -459,16 +494,16 @@ PlasmoidItem {
     }
 
     Timer {
-        interval: 50
+        interval: 120
         running: root.nowPlaying !== null
             && root.nowPlaying.status === "Playing"
         repeat: true
-        onTriggered: root.waveTick += 50
+        onTriggered: root.waveTick += 120
     }
 
     Timer {
         interval: 250
-        running: root.nowPlaying !== null
+        running: root.expanded && root.nowPlaying !== null
             && root.nowPlaying.status === "Playing"
         repeat: true
         onTriggered: root.localPosition += 0.25
@@ -523,17 +558,25 @@ PlasmoidItem {
         Rectangle {
             id: pill
             anchors.fill: parent
+            anchors.topMargin: -10
+            anchors.bottomMargin: -10
             radius: height / 2
-            color: root.frostColor
-            border.width: 1
-            border.color: root.frostBorder
+            color: "#000000"
+            border.width: 0
+            Rectangle {
+                anchors.top: parent.top
+                anchors.left: parent.left
+                anchors.right: parent.right
+                height: parent.height / 2
+                color: "#000000"
+            }
             implicitWidth: Math.min(pillRow.implicitWidth + 40, root.toast ? 460 : 640)
             implicitHeight: 56
             clip: true
             // Tokamak motion: spring without bounce. In Qt, a lower
             // damping value comes to rest faster (more damping).
             Behavior on implicitWidth {
-                SpringAnimation { spring: 4.2; damping: 0.16; epsilon: 0.1 }
+                SpringAnimation { spring: 9.0; damping: 0.28; epsilon: 0.5 }
             }
             Behavior on implicitHeight {
                 SpringAnimation { spring: 4.2; damping: 0.16; epsilon: 0.1 }
@@ -547,7 +590,7 @@ PlasmoidItem {
                 gradient: Gradient {
                     GradientStop { position: 0.0
                         color: Qt.rgba(1, 1, 1,
-                            0.22 * root.materialIntensity) }
+                            0.45 * root.materialIntensity) }
                     GradientStop { position: 0.45
                         color: Qt.rgba(1, 1, 1,
                             0.06 * root.materialIntensity) }
@@ -560,7 +603,7 @@ PlasmoidItem {
                 width: parent.width * 0.72
                 height: 1
                 visible: root.materialIntensity > 0
-                color: Qt.rgba(1, 1, 1, 0.38 * root.materialIntensity)
+                color: Qt.rgba(1, 1, 1, 0.65 * root.materialIntensity)
             }
 
             RowLayout {
@@ -575,8 +618,8 @@ PlasmoidItem {
                     color: "transparent"
                     Image {
                         anchors.fill: parent
-                        source: root.nowPlaying && root.nowPlaying.art
-                            ? root.nowPlaying.art
+                        source: root.nowPlaying && root.coverUrl
+                            ? root.coverUrl
                             : Qt.resolvedUrl("../images/steve-" + root.steveFrame + ".png")
                         fillMode: Image.PreserveAspectCrop
                         smooth: false
@@ -585,11 +628,13 @@ PlasmoidItem {
                 PlasmaComponents.Label {
                     visible: root.showLabel
                     text: root.toast
-                        ? root.toast.app + " · " + root.toast.summary
+                        ? (root.toast.app + " · " + root.toast.summary).slice(0, 42)
+                            + ((root.toast.app + root.toast.summary).length > 40
+                                ? "…" : "")
                         : root.nowPlaying
                             ? root.nowPlaying.title : root.compactText()
                     elide: Text.ElideRight
-                    Layout.maximumWidth: root.toast ? 300 : 480
+                    Layout.maximumWidth: root.toast ? 260 : 480
                     font.pointSize: Kirigami.Theme.defaultFont.pointSize * 1.3
                     font.bold: true
                     color: "#ffffff"
@@ -612,8 +657,34 @@ PlasmoidItem {
                         }
                     }
                 }
+                Canvas {
+                    id: pctRing
+                    visible: root.compactPct() >= 0
+                    width: pill.height - 6
+                    height: pill.height - 6
+                    anchors.verticalCenter: parent.verticalCenter
+                    property real pct: Math.max(0, root.compactPct())
+                    onPctChanged: requestPaint()
+                    onPaint: {
+                        var ctx = getContext("2d");
+                        ctx.clearRect(0, 0, width, height);
+                        ctx.lineWidth = 3;
+                        ctx.strokeStyle = Qt.rgba(1, 1, 1, 0.18);
+                        ctx.beginPath();
+                        ctx.arc(width/2, height/2, width/2 - 2, 0, Math.PI*2);
+                        ctx.stroke();
+                        ctx.strokeStyle = root.pctColor(pct);
+                        ctx.lineCap = "round";
+                        ctx.beginPath();
+                        ctx.arc(width/2, height/2, width/2 - 2,
+                                -Math.PI/2,
+                                -Math.PI/2 + Math.PI*2 * Math.min(100, pct)/100);
+                        ctx.stroke();
+                    }
+                }
                 PlasmaComponents.Label {
                     visible: root.nowPlaying !== null
+                        && plasmoid.configuration.showPctText !== false
                     text: root.compactText()
                     color: root.compactPct() >= 0
                         ? root.pctColor(root.compactPct()) : "#ffd23d"
@@ -625,6 +696,7 @@ PlasmoidItem {
     }
 
     fullRepresentation: PlasmaExtras.Representation {
+        collapseMarginsHint: true
         Layout.preferredWidth: root.panelMode === 1 ? 760 : Kirigami.Units.gridUnit * 38
         Layout.preferredHeight: root.panelMode === 1 ? 336 : Kirigami.Units.gridUnit * 46
         Layout.minimumWidth: Kirigami.Units.gridUnit * 24
@@ -694,9 +766,8 @@ PlasmoidItem {
                 }
                 Rectangle {
                     radius: 18
-                    color: Qt.rgba(1, 1, 1, 0.06)
-                    border.width: 1
-                    border.color: Qt.rgba(1, 1, 1, 0.10)
+                    color: "transparent"
+                    border.width: 0
                     implicitWidth: modeRow.implicitWidth + 8
                     implicitHeight: 40
                     RowLayout {
@@ -708,6 +779,14 @@ PlasmoidItem {
                         delegate: PlasmaComponents.Button {
                             text: modelData
                             checkable: true
+                            Layout.preferredWidth: 76
+                            contentItem: PlasmaComponents.Label {
+                                text: parent.text
+                                horizontalAlignment: Text.AlignHCenter
+                                verticalAlignment: Text.AlignVCenter
+                                color: parent.checked ? "#000000" : "#ffffff"
+                                font.bold: parent.checked
+                            }
                             checked: root.panelMode === index
                             flat: true
                             // Veil adaptation: inactive controls recede.
@@ -721,9 +800,9 @@ PlasmoidItem {
                                 id: modeGlaze
                                 radius: 16
                                 color: parent.checked
-                                    ? Qt.rgba(1, 1, 1, 0.20)
+                                    ? "#ffffff"
                                     : parent.hovered
-                                        ? Qt.rgba(1, 1, 1, 0.10)
+                                        ? Qt.rgba(1, 1, 1, 0.12)
                                         : "transparent"
                                 border.width: parent.checked ? 1 : 0
                                 border.color: Qt.rgba(1, 1, 1,
@@ -773,16 +852,17 @@ PlasmoidItem {
 
         Rectangle {
             anchors.fill: parent
+            anchors.margins: -16
             // Frost for Token; approved pure black for Music.
             color: root.panelMode === 1 ? "#000000" : root.frostColor
-            radius: 36
-            border.width: 1
+            radius: 0
+            border.width: 0
             border.color: root.panelMode === 1
                 ? Qt.rgba(1, 1, 1, 0.22 * root.materialIntensity)
                 : root.frostBorder
             Rectangle {
                 anchors.fill: parent
-                radius: 36
+                radius: 0
                 visible: root.materialIntensity > 0
                 gradient: Gradient {
                     GradientStop { position: 0.0
@@ -799,19 +879,21 @@ PlasmoidItem {
         Image {
             anchors.fill: parent
             visible: root.panelMode === 1 && root.nowPlaying !== null
-                && root.nowPlaying.art
-            source: root.nowPlaying ? root.nowPlaying.art : ""
+                && root.coverUrl
+            source: root.nowPlaying ? root.coverUrl : ""
             fillMode: Image.PreserveAspectCrop
             opacity: 0.38
+            sourceSize.width: 760
+            sourceSize.height: 400
             smooth: true
         }
         Rectangle {
             anchors.fill: parent
             visible: root.panelMode === 1 && root.nowPlaying !== null
-                && root.nowPlaying.art
+                && root.coverUrl
             gradient: Gradient {
                 GradientStop { position: 0.0; color: Qt.rgba(0, 0, 0, 0.45) }
-                GradientStop { position: 1.0; color: Qt.rgba(0, 0, 0, 0.88) }
+                GradientStop { position: 1.0; color: Qt.rgba(0, 0, 0, 0.55) }
             }
         }
 
@@ -1366,12 +1448,12 @@ PlasmoidItem {
                             border.color: Qt.rgba(1, 1, 1, 0.25)
                             Image {
                                 anchors.fill: parent
-                                source: root.nowPlaying ? root.nowPlaying.art : ""
+                                source: root.nowPlaying ? root.coverUrl : ""
                                 fillMode: Image.PreserveAspectCrop
                             }
                             PlasmaComponents.Label {
                                 anchors.centerIn: parent
-                                visible: !root.nowPlaying || !root.nowPlaying.art
+                                visible: !root.nowPlaying || !root.coverUrl
                                 text: "\u266A"
                                 font.pixelSize: 40
                                 color: Qt.rgba(1, 1, 1, 0.4)
@@ -1398,14 +1480,25 @@ PlasmoidItem {
                                 elide: Text.ElideRight
                                 Layout.fillWidth: true
                             }
-                            PlasmaComponents.Label {
-                                text: root.nowPlaying
-                                    ? (root.nowPlaying.player === "spotify"
-                                        ? "Spotify"
-                                        : root.nowPlaying.player) : ""
-                                font.family: "Inter, Noto Sans CJK TC, sans-serif"
-                                font.pixelSize: 11 * root.uiScale
-                                color: Qt.rgba(1, 1, 1, 0.4)
+                            RowLayout {
+                                spacing: 5
+                                Kirigami.Icon {
+                                    source: root.nowPlaying
+                                        && root.nowPlaying.player === "spotify"
+                                        ? "spotify" : "audio-x-generic"
+                                    Layout.preferredWidth: 14 * root.uiScale
+                                    Layout.preferredHeight: 14 * root.uiScale
+                                    opacity: 0.7
+                                }
+                                PlasmaComponents.Label {
+                                    text: root.nowPlaying
+                                        ? (root.nowPlaying.player === "spotify"
+                                            ? "Spotify"
+                                            : root.nowPlaying.player) : ""
+                                    font.family: "Inter, Noto Sans CJK TC, sans-serif"
+                                    font.pixelSize: 11 * root.uiScale
+                                    color: Qt.rgba(1, 1, 1, 0.4)
+                                }
                             }
                             PlasmaComponents.Label {
                                 visible: false
@@ -1483,8 +1576,9 @@ PlasmoidItem {
                             flat: true
                             Layout.preferredWidth: 64 * root.uiScale
                             Layout.preferredHeight: 64 * root.uiScale
-                            onClicked: { root.clickFeedback(); musicExecutable.connectSource(
-                                "playerctl previous"); }
+                            onClicked: { root.clickFeedback(); seekExecutable.connectSource(
+                                "playerctl -p " + root.nowPlaying.player
+                                + " previous # " + Date.now()); }
                         }
                         PlasmaComponents.ToolButton {
                             icon.name: root.nowPlaying
@@ -1493,16 +1587,25 @@ PlasmoidItem {
                             flat: true
                             Layout.preferredWidth: 72 * root.uiScale
                             Layout.preferredHeight: 72 * root.uiScale
-                            onClicked: { root.clickFeedback(); musicExecutable.connectSource(
-                                "playerctl play-pause"); }
+                            onClicked: {
+                                root.clickFeedback();
+                                var np = root.nowPlaying;
+                                np.status = np.status === "Playing"
+                                    ? "Paused" : "Playing";
+                                root.nowPlaying = np;
+                                seekExecutable.connectSource(
+                                    "playerctl -p " + np.player
+                                    + " play-pause # " + Date.now());
+                            }
                         }
                         PlasmaComponents.ToolButton {
                             icon.name: "media-skip-forward"
                             flat: true
                             Layout.preferredWidth: 64 * root.uiScale
                             Layout.preferredHeight: 64 * root.uiScale
-                            onClicked: { root.clickFeedback(); musicExecutable.connectSource(
-                                "playerctl next"); }
+                            onClicked: { root.clickFeedback(); seekExecutable.connectSource(
+                                "playerctl -p " + root.nowPlaying.player
+                                + " next # " + Date.now()); }
                         }
                     }
                 }
@@ -1533,19 +1636,20 @@ PlasmoidItem {
                                 ? Font.DemiBold : Font.Normal
                             font.pixelSize: (index === cur ? 18 : 15) * root.uiScale
                             color: index === cur
-                                ? "#ffffff" : Qt.rgba(1, 1, 1, 0.3)
+                                ? "#ffffff" : Qt.rgba(1, 1, 1, 0.55)
                             opacity: index === cur ? 1
-                                : Math.max(0.35, 1 - Math.abs(index - cur) * 0.22)
-                            scale: index === cur ? 1.03 : 1
-                            transformOrigin: Item.Left
-                            style: index === cur ? Text.Outline : Text.Normal
-                            styleColor: Qt.rgba(1, 1, 1,
-                                0.55 * root.materialIntensity)
-                            Behavior on opacity {
-                                NumberAnimation { duration: 350
-                                    easing.type: Easing.OutCubic }
+                                : Math.max(0.6, 1 - Math.abs(index - cur) * 0.12)
+                            layer.enabled: index === cur
+                            layer.effect: DropShadow {
+                                radius: 14
+                                samples: 29
+                                color: Qt.rgba(1, 1, 1,
+                                    index === cur
+                                        ? 0.9 * root.materialIntensity : 0)
+                                horizontalOffset: 0
+                                verticalOffset: 0
                             }
-                            Behavior on scale {
+                            Behavior on opacity {
                                 NumberAnimation { duration: 350
                                     easing.type: Easing.OutCubic }
                             }
@@ -1555,14 +1659,17 @@ PlasmoidItem {
                             }
                             MouseArea {
                                 anchors.fill: parent
+                                preventStealing: true
                                 cursorShape: Qt.PointingHandCursor
                                 onClicked: {
                                     root.clickFeedback();
                                     root.localPosition = modelData.time;
-                                    musicExecutable.connectSource(
-                                        "# seek " + Date.now() + "\n"
-                                        + "playerctl position "
-                                        + modelData.time.toFixed(2));
+                                    seekExecutable.connectSource(
+                                        "playerctl -p "
+                                        + root.nowPlaying.player
+                                        + " position "
+                                        + modelData.time.toFixed(2)
+                                        + " # " + Date.now());
                                 }
                             }
                         }

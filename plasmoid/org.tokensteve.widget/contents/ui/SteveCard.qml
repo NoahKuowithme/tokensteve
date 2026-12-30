@@ -1,4 +1,6 @@
-// Themed card: glass / navy / orange / light.
+// Themed card. Default "black" value is now Tokamak Pastel: opaque,
+// lightly accent-tinted, restrained top light. Other themes are legacy
+// alternatives kept for comparison.
 import QtQuick
 import QtQuick.Layouts
 import org.kde.plasma.plasmoid
@@ -12,10 +14,25 @@ Rectangle {
     readonly property string themeName:
         (Plasmoid.configuration.theme || "black") === "light"
             ? "black" : (Plasmoid.configuration.theme || "black")
+    readonly property color accent: Kirigami.Theme.highlightColor
+    readonly property real materialIntensity:
+        (Plasmoid.configuration.glassIntensity === undefined
+            ? 60 : Plasmoid.configuration.glassIntensity) / 100
     readonly property var palette: ({
-        "black":  { top: "#2c2c2e", mid: "#1c1c1e", bottom: "#161618",
-                    border: Qt.rgba(1, 1, 1, 0.08),
-                    highlight: Qt.rgba(1, 1, 1, 0.14), radius: 24 },
+        "black":  { top: Qt.rgba(0.125 + card.accent.r * 0.05,
+                                 0.135 + card.accent.g * 0.05,
+                                 0.165 + card.accent.b * 0.05, 1),
+                    mid: Qt.rgba(0.110 + card.accent.r * 0.045,
+                                 0.120 + card.accent.g * 0.045,
+                                 0.150 + card.accent.b * 0.045, 1),
+                    bottom: Qt.rgba(0.095 + card.accent.r * 0.04,
+                                    0.105 + card.accent.g * 0.04,
+                                    0.135 + card.accent.b * 0.04, 1),
+                    border: Qt.rgba(card.accent.r, card.accent.g,
+                                    card.accent.b, 0.18),
+                    highlight: Qt.rgba(1, 1, 1,
+                                       0.30 * card.materialIntensity),
+                    radius: 20 },
         "glass":  { top: Qt.rgba(0.55, 0.65, 0.95, 0.16),
                     mid: Qt.rgba(0.35, 0.45, 0.80, 0.10),
                     bottom: Qt.rgba(0.20, 0.28, 0.55, 0.14),
@@ -31,9 +48,18 @@ Rectangle {
                     border: Qt.rgba(0, 0, 0, 0.10),
                     highlight: Qt.rgba(1, 1, 1, 0.9), radius: 16 }
     })[themeName] || ({
-        top: "#2c2c2e", mid: "#1c1c1e", bottom: "#161618",
-        border: Qt.rgba(1, 1, 1, 0.08),
-        highlight: Qt.rgba(1, 1, 1, 0.14), radius: 24 })
+        top: Qt.rgba(0.125 + card.accent.r * 0.05,
+                     0.135 + card.accent.g * 0.05,
+                     0.165 + card.accent.b * 0.05, 1),
+        mid: Qt.rgba(0.110 + card.accent.r * 0.045,
+                     0.120 + card.accent.g * 0.045,
+                     0.150 + card.accent.b * 0.045, 1),
+        bottom: Qt.rgba(0.095 + card.accent.r * 0.04,
+                        0.105 + card.accent.g * 0.04,
+                        0.135 + card.accent.b * 0.04, 1),
+        border: Qt.rgba(card.accent.r, card.accent.g, card.accent.b, 0.18),
+        highlight: Qt.rgba(1, 1, 1, 0.30 * card.materialIntensity),
+        radius: 20 })
 
     Layout.fillWidth: true
     radius: palette.radius

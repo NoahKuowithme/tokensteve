@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=TokenSteve Overlay
+Comment=TokenSteve layer-shell capsule at the top edge
+Exec=/usr/bin/tokensteve-overlay
+Icon=tokensteve
+Terminal=false
+Categories=Utility;
+X-KDE-autostart-after=panel
