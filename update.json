@@ -1,6 +1,6 @@
 {
-  "version": "0.33.9",
-  "deb_url": "https://api.github.com/repos/NoahKuowithme/tokensteve/contents/dist/tokensteve_0.33.9_amd64.deb.b64",
-  "sha256": "2a027ea9429717cd1685503dbdcf482dc4bc37cd75a73ff88770cc2802fb2d58",
-  "notes": "更新至 0.33.9"
+  "version": "0.33.10",
+  "deb_url": "https://api.github.com/repos/NoahKuowithme/tokensteve/contents/dist/tokensteve_0.33.10_amd64.deb.b64",
+  "sha256": "54c241372207bfca69ce6a944115728c97dded6c7f70ea84c38064aab10234ad",
+  "notes": "更新至 0.33.10：效能優化（事件聚合快取、OpenCode DB 快取、收合時不探測 GPU/Ollama、合併音樂/toast 輪詢、封面歌詞 LRU 上限）"
 }

@@ -66,8 +66,14 @@ PlasmoidItem {
     property real waveTick: 0
 
     Component.onCompleted: {
+        // Enable once; restart only when the watcher script is newer
+        // than our marker (i.e. after a package upgrade), not on every
+        // plasmashell start.
         talkExecutable.connectSource(
-            "systemctl --user enable --now tokensteve-notify 2>/dev/null; systemctl --user restart tokensteve-notify 2>/dev/null");
+            "systemctl --user enable --now tokensteve-notify 2>/dev/null; "
+            + "M=~/.cache/tokensteve/notify-marker; mkdir -p ~/.cache/tokensteve; "
+            + "if [ /usr/lib/tokensteve/tokensteve-notify.sh -nt \"$M\" ]; then "
+            + "systemctl --user restart tokensteve-notify 2>/dev/null; touch \"$M\"; fi");
     }
     property var lyricLines: []
     property string lyricTrack: ""
@@ -76,12 +82,27 @@ PlasmoidItem {
 
     property string coverTrack: ""
     property string coverUrl: ""
+    // Bounded per-track caches so A-B-A track switches do not refetch,
+    // without growing for the whole plasmashell session.
+    property var coverCache: ({})
+    property var coverCacheOrder: []
+    property var lyricCache: ({})
+    property var lyricCacheOrder: []
+    function cachePut(cache, order, key, value) {
+        if (cache[key] === undefined) order.push(key);
+        cache[key] = value;
+        while (order.length > 8) delete cache[order.shift()];
+    }
     function fetchCover() {
         if (!root.nowPlaying) return;
         if (root.nowPlaying.art) { root.coverUrl = root.nowPlaying.art; return; }
         var key = root.nowPlaying.artist + "|" + root.nowPlaying.title;
         if (key === root.coverTrack) return;
         root.coverTrack = key;
+        if (root.coverCache[key] !== undefined) {
+            root.coverUrl = root.coverCache[key];
+            return;
+        }
         root.coverUrl = "";
         var xhr = new XMLHttpRequest();
         var q = encodeURIComponent(root.nowPlaying.artist + " " + root.nowPlaying.title.replace(/\s*[\(\[].*$/, ""));
@@ -89,8 +110,11 @@ PlasmoidItem {
             if (xhr.readyState !== XMLHttpRequest.DONE || xhr.status !== 200) return;
             try {
                 var d = JSON.parse(xhr.responseText);
-                if (d.results && d.results.length && d.results[0].artworkUrl100)
+                if (d.results && d.results.length && d.results[0].artworkUrl100) {
                     root.coverUrl = d.results[0].artworkUrl100.replace("100x100", "600x600");
+                    root.cachePut(root.coverCache, root.coverCacheOrder,
+                                  key, root.coverUrl);
+                }
             } catch (e) {}
         };
         xhr.open("GET", "https://itunes.apple.com/search?term=" + q + "&entity=song&limit=1");
@@ -102,6 +126,11 @@ PlasmoidItem {
         var key = root.nowPlaying.artist + "|" + root.nowPlaying.title;
         if (key === root.lyricTrack) return;
         root.lyricTrack = key;
+        if (root.lyricCache[key] !== undefined) {
+            root.lyricLines = root.lyricCache[key];
+            root.updateCurLyric();
+            return;
+        }
         root.lyricLines = [];
         var xhr = new XMLHttpRequest();
         var url = "https://lrclib.net/api/get?artist_name="
@@ -123,22 +152,32 @@ PlasmoidItem {
                         lines.push({ time: -1, text: line.trim() });
                     }
                 });
+                if (lines.length > 2000) lines = lines.slice(0, 2000);
                 root.lyricLines = lines;
+                root.cachePut(root.lyricCache, root.lyricCacheOrder, key, lines);
+                root.updateCurLyric();
             } catch (e) {}
         };
         xhr.open("GET", url);
         xhr.send();
     }
 
-    function currentLyricIndex() {
-        if (!root.nowPlaying || root.lyricLines.length === 0) return -1;
-        var pos = root.localPosition;
-        var idx = -1;
-        for (var i = 0; i < root.lyricLines.length; i++) {
-            if (root.lyricLines[i].time >= 0 && root.lyricLines[i].time <= pos)
-                idx = i;
+    property int curLyric: -1
+    function updateCurLyric() {
+        if (!root.nowPlaying || root.lyricLines.length === 0) {
+            root.curLyric = -1;
+            return;
         }
-        return idx;
+        var pos = root.localPosition;
+        var lo = 0, hi = root.lyricLines.length - 1, idx = -1;
+        while (lo <= hi) {
+            var mid = (lo + hi) >> 1;
+            var t = root.lyricLines[mid].time;
+            if (t >= 0 && t <= pos) { idx = mid; lo = mid + 1; }
+            else if (t < 0) { lo = mid + 1; }
+            else { hi = mid - 1; }
+        }
+        root.curLyric = idx;
     }
 
     function fmtTime(seconds) {
@@ -262,6 +301,7 @@ PlasmoidItem {
     Timer {
         interval: root.loading || root.recentChange ? 90 : 260
         running: root.animateSteve
+            && (root.expanded || !root.nowPlaying || !root.coverUrl)
         repeat: true
         onTriggered: root.steveFrame = (root.steveFrame + 1) % 3
     }
@@ -346,7 +386,8 @@ PlasmoidItem {
     function refresh(force) {
         if (root.loading) return;
         root.loading = true;
-        var command = "/usr/bin/tokensteve --json" + (force ? " --refresh" : "");
+        var command = "/usr/bin/tokensteve --json" + (force ? " --refresh" : "")
+            + (root.expanded ? "" : " --no-local");
         executable.connectSource(command);
     }
 
@@ -408,13 +449,31 @@ PlasmoidItem {
             seekExecutable.disconnectSource(sourceName);
         }
     }
+    function pollMusic() {
+        musicExecutable.connectSource(
+            "# " + Date.now() + "\nP=$(playerctl -p spotify metadata --format '{{playerName}}\t{{status}}\t{{title}}\t{{artist}}\t{{mpris:artUrl}}\t{{mpris:length}}' 2>/dev/null | head -1); [ -z \"$P\" ] && P=$(playerctl metadata --format '{{playerName}}\t{{status}}\t{{title}}\t{{artist}}\t{{mpris:artUrl}}\t{{mpris:length}}' 2>/dev/null | head -1); [ -n \"$P\" ] && printf '%s\t%s\n' \"$P\" \"$(playerctl -p \"$(printf %s \"$P\" | cut -f1)\" position 2>/dev/null || playerctl position 2>/dev/null)\"; printf '\\n'; cat ~/.cache/tokensteve/notification.json 2>/dev/null");
+    }
+
     Plasma5Support.DataSource {
         id: musicExecutable
         engine: "executable"
         connectedSources: []
         onNewData: function(sourceName, data) {
             musicExecutable.disconnectSource(sourceName);
-            var stdout = (data["stdout"] || "").trim();
+            var raw = data["stdout"] || "";
+            var nl = raw.indexOf("\n");
+            var stdout = (nl >= 0 ? raw.slice(0, nl) : raw).trim();
+            // Toast JSON rides along after the music line (one spawn).
+            if (nl >= 0) {
+                try {
+                    var n = JSON.parse(raw.slice(nl + 1) || "{}");
+                    if (n.at && n.at !== root.toastAt) {
+                        root.toastAt = n.at;
+                        root.toast = n;
+                        toastTimer.restart();
+                    }
+                } catch (e) {}
+            }
             if (stdout.length === 0) {
                 root.musicMiss = (root.musicMiss || 0) + 1;
                 if (root.musicMiss >= 6) root.nowPlaying = null;
@@ -430,6 +489,7 @@ PlasmoidItem {
                     length: (parseFloat(parts[5]) || 0) / 1000000
                 };
                 root.localPosition = root.nowPlaying.position;
+                root.updateCurLyric();
                 root.fetchLyrics();
                 root.fetchCover();
             }
@@ -437,12 +497,13 @@ PlasmoidItem {
     }
 
     Timer {
-        interval: 2000
+        // 2s for notch responsiveness; 5s while the Token page is open
+        // (pill hidden, toast not visible there anyway).
+        interval: root.expanded && root.panelMode === 0 ? 5000 : 2000
         running: true
         repeat: true
         triggeredOnStart: true
-        onTriggered: musicExecutable.connectSource(
-            "# " + Date.now() + "\nP=$(playerctl -p spotify metadata --format '{{playerName}}\t{{status}}\t{{title}}\t{{artist}}\t{{mpris:artUrl}}\t{{mpris:length}}' 2>/dev/null | head -1); [ -z \"$P\" ] && P=$(playerctl metadata --format '{{playerName}}\t{{status}}\t{{title}}\t{{artist}}\t{{mpris:artUrl}}\t{{mpris:length}}' 2>/dev/null | head -1); [ -n \"$P\" ] && printf '%s\t%s\n' \"$P\" \"$(playerctl -p \"$(printf %s \"$P\" | cut -f1)\" position 2>/dev/null || playerctl position 2>/dev/null)\"")
+        onTriggered: root.pollMusic()
     }
 
     Timer {
@@ -461,32 +522,6 @@ PlasmoidItem {
         }
     }
 
-    Plasma5Support.DataSource {
-        id: toastExecutable
-        engine: "executable"
-        connectedSources: []
-        onNewData: function(sourceName, data) {
-            toastExecutable.disconnectSource(sourceName);
-            try {
-                var n = JSON.parse(data["stdout"] || "{}");
-                if (n.at && n.at !== root.toastAt) {
-                    root.toastAt = n.at;
-                    root.toast = n;
-                    toastTimer.restart();
-                }
-            } catch (e) {}
-        }
-    }
-
-    Timer {
-        interval: 2000
-        running: true
-        repeat: true
-        onTriggered: toastExecutable.connectSource(
-            "cat ~/.cache/tokensteve/notification.json 2>/dev/null # "
-            + Date.now())
-    }
-
     Timer {
         id: toastTimer
         interval: 3800
@@ -495,7 +530,7 @@ PlasmoidItem {
 
     Timer {
         interval: 120
-        running: root.nowPlaying !== null
+        running: !root.expanded && root.nowPlaying !== null
             && root.nowPlaying.status === "Playing"
         repeat: true
         onTriggered: root.waveTick += 120
@@ -506,7 +541,16 @@ PlasmoidItem {
         running: root.expanded && root.nowPlaying !== null
             && root.nowPlaying.status === "Playing"
         repeat: true
-        onTriggered: root.localPosition += 0.25
+        onTriggered: { root.localPosition += 0.25; root.updateCurLyric(); }
+    }
+
+    property real lastUpdateCheck: 0
+    function checkUpdate() {
+        var now = Date.now();
+        if (now - root.lastUpdateCheck < 30 * 60000) return;
+        root.lastUpdateCheck = now;
+        updateExecutable.connectSource(
+            "/usr/bin/tokensteve --check-update --json");
     }
 
     Timer {
@@ -514,8 +558,7 @@ PlasmoidItem {
         running: true
         repeat: true
         triggeredOnStart: true
-        onTriggered: updateExecutable.connectSource(
-            "/usr/bin/tokensteve --check-update --json")
+        onTriggered: { root.lastUpdateCheck = 0; root.checkUpdate(); }
     }
 
     Timer {
@@ -538,8 +581,8 @@ PlasmoidItem {
     onExpandedChanged: {
         if (expanded) {
             root.refresh(true);
-            updateExecutable.connectSource(
-                "/usr/bin/tokensteve --check-update --json");
+            root.checkUpdate();
+            root.pollMusic();
         }
     }
 
@@ -623,6 +666,8 @@ PlasmoidItem {
                             : Qt.resolvedUrl("../images/steve-" + root.steveFrame + ".png")
                         fillMode: Image.PreserveAspectCrop
                         smooth: false
+                        sourceSize.width: 128
+                        sourceSize.height: 128
                     }
                 }
                 PlasmaComponents.Label {
@@ -716,6 +761,8 @@ PlasmoidItem {
                     source: Qt.resolvedUrl("../images/steve-" + root.steveFrame + ".png")
                     fillMode: Image.PreserveAspectFit
                     smooth: false
+                    sourceSize.width: 88
+                    sourceSize.height: 88
                     Layout.preferredWidth: 44
                     Layout.preferredHeight: 44
                     MouseArea {
@@ -1625,7 +1672,7 @@ PlasmoidItem {
                     Repeater {
                         model: root.lyricLines
                         delegate: PlasmaComponents.Label {
-                            property int cur: root.currentLyricIndex()
+                            property int cur: root.curLyric
                             visible: cur < 0 || (index >= cur - 2
                                                  && index <= cur + 4)
                             text: modelData.text

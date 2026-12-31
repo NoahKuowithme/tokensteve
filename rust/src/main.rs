@@ -16,8 +16,8 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::time::{SystemTime, UNIX_EPOCH};
 
-const VERSION: &str = "0.33.9";
-const CACHE_VERSION: u64 = 1;
+const VERSION: &str = "0.33.10";
+const CACHE_VERSION: u64 = 2;
 const PERIODS: [&str; 3] = ["today", "7d", "30d"];
 const PERIOD_LIMITS: [i64; 3] = [0, 6, 29];
 
@@ -194,7 +194,11 @@ fn num(value: Option<&Value>) -> u64 {
 }
 
 fn str_field(value: &Value, key: &str) -> String {
-    value.get(key).and_then(|v| v.as_str()).unwrap_or("").to_string()
+    str_ref(value, key).to_string()
+}
+
+fn str_ref<'a>(value: &'a Value, key: &str) -> &'a str {
+    value.get(key).and_then(|v| v.as_str()).unwrap_or("")
 }
 
 // -------------------------------------------------------------- buckets ---
@@ -230,6 +234,15 @@ impl Usage {
             "reasoning": self.reasoning, "total": self.total,
             "requests": self.requests, "cost_usd": self.cost_usd,
         })
+    }
+    fn add(&mut self, other: &Usage) {
+        self.input += other.input;
+        self.cached += other.cached;
+        self.output += other.output;
+        self.reasoning += other.reasoning;
+        self.total += other.total;
+        self.requests += other.requests;
+        self.cost_usd += other.cost_usd;
     }
     fn from_json(v: &Value) -> Usage {
         Usage {
@@ -337,19 +350,18 @@ impl Provider {
         if key.is_empty() {
             return;
         }
-        let provider_name = self.name.clone();
-        let provider_id = self.id.clone();
-        let entry = self.breakdowns[kind]
-            .entry(key.to_string())
-            .or_insert_with(|| Entry {
+        if !self.breakdowns[kind].contains_key(key) {
+            self.breakdowns[kind].insert(key.to_string(), Entry {
                 key: key.to_string(),
                 label: if label.is_empty() { key.to_string() } else { label.to_string() },
                 detail: detail.to_string(),
-                provider: provider_name,
-                provider_id,
+                provider: self.name.clone(),
+                provider_id: self.id.clone(),
                 periods: Default::default(),
                 last_event: None,
             });
+        }
+        let entry = self.breakdowns[kind].get_mut(key).unwrap();
         if !label.is_empty() && entry.label == entry.key {
             entry.label = label.to_string();
         }
@@ -368,8 +380,9 @@ impl Provider {
 
     fn add(&mut self, when: Option<i64>, usage: &Usage, model: &str,
            place: &str, session: &str, session_label: &str) {
-        let when = when.unwrap_or_else(now_epoch);
-        let age = (local_days(now_epoch()) - local_days(when)).max(0);
+        let now = now_epoch();
+        let when = when.unwrap_or(now);
+        let age = (local_days(now) - local_days(when)).max(0);
         if age > 29 {
             return;
         }
@@ -382,23 +395,28 @@ impl Provider {
                 self.buckets[i].fill(usage, total);
             }
         }
-        let place_label = if place.starts_with('/') {
+        let place_label: std::borrow::Cow<str> = if place.starts_with('/') {
             Path::new(place).file_name()
-                .map(|s| s.to_string_lossy().to_string())
-                .unwrap_or_else(|| place.to_string())
+                .map(|s| s.to_string_lossy())
+                .unwrap_or_else(|| std::borrow::Cow::Borrowed(place))
         } else {
-            place.to_string()
+            std::borrow::Cow::Borrowed(place)
         };
         let place_detail = if place.starts_with('/') { place } else { "" };
         self.breakdown(0, model, model, "", age, usage, total, when);
         self.breakdown(1, place, &place_label, place_detail, age, usage, total, when);
-        let fallback: String = session.chars().take(12).collect();
-        let label = if session_label.is_empty() { fallback.as_str() } else { session_label };
+        let label = if session_label.is_empty() {
+            session.get(..12).unwrap_or(session)
+        } else {
+            session_label
+        };
         self.breakdown(2, session, label, place, age, usage, total, when);
         if self.last_event.map(|t| when > t).unwrap_or(true) {
             self.last_event = Some(when);
         }
-        self.status = "ok".into();
+        if self.status != "ok" {
+            self.status = "ok".into();
+        }
     }
 
     fn ranking(&self, kind: usize, limit: usize) -> Vec<Value> {
@@ -428,6 +446,57 @@ struct FileCache {
     path: PathBuf,
     data: Map<String, Value>,
     dirty: bool,
+    scratch: Value,
+}
+
+/// Merge events that share day/model/place/session into one summed event.
+/// A busy session file otherwise replays (and the cache stores) one event
+/// per request on every poll; totals, rankings and last_event are unchanged
+/// because Provider::add buckets by local day.
+fn aggregate_events(result: Value) -> Value {
+    let Value::Object(mut obj) = result else { return result };
+    let Some(Value::Array(events)) = obj.remove("events") else {
+        return Value::Object(obj);
+    };
+    if events.len() <= 1 {
+        obj.insert("events".into(), Value::Array(events));
+        return Value::Object(obj);
+    }
+    let mut order: Vec<(i64, String, String, String, String)> = Vec::new();
+    let mut merged: HashMap<(i64, String, String, String, String), (Option<i64>, Usage)> =
+        HashMap::new();
+    for item in &events {
+        let ts = item.get("ts").and_then(|v| v.as_i64());
+        let key = (
+            ts.map(local_days).unwrap_or(i64::MIN),
+            str_ref(item, "model").to_string(),
+            str_ref(item, "place").to_string(),
+            str_ref(item, "session").to_string(),
+            str_ref(item, "session_label").to_string(),
+        );
+        let usage = Usage::from_json(item.get("usage").unwrap_or(&Value::Null));
+        match merged.get_mut(&key) {
+            Some((best_ts, total)) => {
+                if ts > *best_ts {
+                    *best_ts = ts;
+                }
+                total.add(&usage);
+            }
+            None => {
+                order.push(key.clone());
+                merged.insert(key, (ts, usage));
+            }
+        }
+    }
+    let events: Vec<Value> = order
+        .into_iter()
+        .map(|key| {
+            let (ts, usage) = &merged[&key];
+            make_event(*ts, usage, &key.1, &key.2, &key.3, &key.4)
+        })
+        .collect();
+    obj.insert("events".into(), Value::Array(events));
+    Value::Object(obj)
 }
 
 impl FileCache {
@@ -436,19 +505,19 @@ impl FileCache {
         let mut data = Map::new();
         if enabled {
             if let Ok(text) = std::fs::read_to_string(&path) {
-                if let Ok(v) = serde_json::from_str::<Value>(&text) {
+                if let Ok(Value::Object(mut v)) = serde_json::from_str::<Value>(&text) {
                     if v.get("version").and_then(|x| x.as_u64()) == Some(CACHE_VERSION) {
-                        if let Some(files) = v.get("files").and_then(|x| x.as_object()) {
-                            data = files.clone();
+                        if let Some(Value::Object(files)) = v.remove("files") {
+                            data = files;
                         }
                     }
                 }
             }
         }
-        FileCache { enabled, path, data, dirty: false }
+        FileCache { enabled, path, data, dirty: false, scratch: Value::Null }
     }
 
-    fn get<F: FnOnce(&Path) -> Value>(&mut self, path: &Path, parser: F) -> Value {
+    fn get<F: FnOnce(&Path) -> Value>(&mut self, path: &Path, parser: F) -> &Value {
         let (mtime, size) = match std::fs::metadata(path) {
             Ok(m) => (
                 m.modified().ok()
@@ -460,22 +529,47 @@ impl FileCache {
         };
         let key = path.to_string_lossy().to_string();
         if self.enabled {
-            if let Some(entry) = self.data.get(&key) {
-                if entry.get("mtime").and_then(|v| v.as_i64()) == Some(mtime)
+            let hit = self.data.get(&key).map_or(false, |entry| {
+                entry.get("mtime").and_then(|v| v.as_i64()) == Some(mtime)
                     && entry.get("size").and_then(|v| v.as_u64()) == Some(size)
-                {
-                    if let Some(result) = entry.get("result") {
-                        return result.clone();
-                    }
-                }
+                    && entry.get("result").is_some()
+            });
+            if hit {
+                return &self.data[&key]["result"];
             }
-        }
-        let result = parser(path);
-        if self.enabled {
-            self.data.insert(key, json!({"mtime": mtime, "size": size, "result": result}));
+            let result = aggregate_events(parser(path));
+            self.data.insert(
+                key.clone(),
+                json!({"mtime": mtime, "size": size, "result": result}),
+            );
             self.dirty = true;
+            return &self.data[&key]["result"];
         }
-        result
+        self.scratch = aggregate_events(parser(path));
+        &self.scratch
+    }
+
+    /// Like `get`, but keyed by an opaque stamp (e.g. DB + WAL mtime/size)
+    /// instead of a single file's metadata.
+    fn get_stamped<F: FnOnce() -> Value>(&mut self, key: &str, stamp: &str, parser: F) -> &Value {
+        if self.enabled {
+            let hit = self.data.get(key).map_or(false, |entry| {
+                entry.get("stamp").and_then(|v| v.as_str()) == Some(stamp)
+                    && entry.get("result").is_some()
+            });
+            if hit {
+                return &self.data[key]["result"];
+            }
+            let result = aggregate_events(parser());
+            self.data.insert(
+                key.to_string(),
+                json!({"stamp": stamp, "result": result}),
+            );
+            self.dirty = true;
+            return &self.data[key]["result"];
+        }
+        self.scratch = aggregate_events(parser());
+        &self.scratch
     }
 
     fn save(&mut self, keep: &HashSet<String>) {
@@ -486,9 +580,14 @@ impl FileCache {
         if let Some(parent) = self.path.parent() {
             let _ = std::fs::create_dir_all(parent);
         }
-        let payload = json!({"version": CACHE_VERSION, "files": self.data});
+        // Serialize by reference; json! would clone the whole cache map.
+        let payload = format!(
+            "{{\"version\":{},\"files\":{}}}",
+            CACHE_VERSION,
+            serde_json::to_string(&self.data).unwrap_or_else(|_| "{}".into())
+        );
         let tmp = self.path.with_extension("tmp");
-        if std::fs::write(&tmp, payload.to_string()).is_ok() {
+        if std::fs::write(&tmp, payload).is_ok() {
             let _ = std::fs::rename(&tmp, &self.path);
         }
     }
@@ -512,7 +611,7 @@ fn walk_recent(root: &Path, days: i64, filter: &dyn Fn(&Path) -> bool) -> Vec<Pa
             if is_dir {
                 stack.push(path);
             } else if filter(&path) {
-                let recent = std::fs::metadata(&path)
+                let recent = entry.metadata()
                     .and_then(|m| m.modified()).ok()
                     .and_then(|t| t.duration_since(UNIX_EPOCH).ok())
                     .map(|d| d.as_secs() as i64 >= cutoff)
@@ -542,10 +641,10 @@ fn replay(provider: &mut Provider, result: &Value) {
             provider.add(
                 item.get("ts").and_then(|v| v.as_i64()),
                 &usage,
-                &str_field(item, "model"),
-                &str_field(item, "place"),
-                &str_field(item, "session"),
-                &str_field(item, "session_label"),
+                str_ref(item, "model"),
+                str_ref(item, "place"),
+                str_ref(item, "session"),
+                str_ref(item, "session_label"),
             );
         }
     }
@@ -721,7 +820,7 @@ fn collect_codex(cache: &mut FileCache, keep: &mut HashSet<String>, refresh: boo
     for path in files {
         keep.insert(path.to_string_lossy().to_string());
         let result = cache.get(&path, parse_codex_file);
-        replay(&mut provider, &result);
+        replay(&mut provider, result);
         if let Some(limits) = result.get("rate_limits").and_then(|v| v.as_array()) {
             for item in limits {
                 let ts = item.get("ts").and_then(|v| v.as_i64()).unwrap_or(0);
@@ -848,7 +947,7 @@ fn collect_claude(cache: &mut FileCache, keep: &mut HashSet<String>) -> Provider
     for path in files {
         keep.insert(path.to_string_lossy().to_string());
         let result = cache.get(&path, parse_claude_file);
-        replay(&mut provider, &result);
+        replay(&mut provider, result);
     }
     if provider.status != "ok" {
         provider.note = "近 30 天沒有 Claude Code 紀錄".into();
@@ -966,9 +1065,8 @@ fn collect_gemini(
     }
     for path in files {
         keep.insert(path.to_string_lossy().to_string());
-        let map = project_map.clone();
-        let result = cache.get(&path, move |p| parse_gemini_file(p, &map));
-        replay(&mut provider, &result);
+        let result = cache.get(&path, |p| parse_gemini_file(p, &project_map));
+        replay(&mut provider, result);
     }
     let has_key = !cfg_value(config, "gemini_api_key", &["GEMINI_API_KEY", "GOOGLE_API_KEY"]).is_empty();
     if provider.status != "ok" {
@@ -1033,6 +1131,149 @@ fn sqlite_json(db: &Path, query: &str) -> Option<Vec<Value>> {
     serde_json::from_str::<Vec<Value>>(&text).ok()
 }
 
+/// Query the OpenCode DB once and return replayable events. The caller
+/// caches this by DB/WAL stamp, so an idle OpenCode costs no sqlite3
+/// spawns or row parsing on the 15s poll.
+fn parse_opencode_db(db_path: &Path) -> Value {
+    let mut events: Vec<Value> = Vec::new();
+    // One sqlite3 spawn for every schema probe (was one per table).
+    let mut columns: HashMap<String, HashSet<String>> = HashMap::new();
+    if let Some(rows) = sqlite_json(
+        db_path,
+        "SELECT 'session_message' AS t, name FROM pragma_table_info('session_message') \
+         UNION ALL SELECT 'session_v2', name FROM pragma_table_info('session_v2') \
+         UNION ALL SELECT 'message', name FROM pragma_table_info('message') \
+         UNION ALL SELECT 'session', name FROM pragma_table_info('session') \
+         UNION ALL SELECT 'project', name FROM pragma_table_info('project');",
+    ) {
+        for row in &rows {
+            columns
+                .entry(str_ref(row, "t").to_string())
+                .or_default()
+                .insert(str_ref(row, "name").to_string());
+        }
+    }
+    let cols = |table: &str| columns.get(table).cloned().unwrap_or_default();
+    let cutoff_ms = (now_epoch() - 35 * 86_400) * 1000;
+
+    // OpenCode v2 schema: session_message + session_v2
+    if cols("session_message").contains("data") && !cols("session_v2").is_empty() {
+        let query = format!(
+            "SELECT m.time_created AS ts, m.session_id AS session_id, \
+             COALESCE(s.directory, '') AS place, COALESCE(s.title, '') AS title, \
+             COALESCE(json_extract(m.data, '$.model.id'), \
+                      json_extract(s.model, '$.id'), '') AS model, \
+             COALESCE(json_extract(m.data, '$.model.providerID'), \
+                      json_extract(s.model, '$.providerID'), '') AS provider_id, \
+             COALESCE(json_extract(m.data, '$.tokens.input'), 0) AS input, \
+             COALESCE(json_extract(m.data, '$.tokens.output'), 0) AS output, \
+             COALESCE(json_extract(m.data, '$.tokens.reasoning'), 0) AS reasoning, \
+             COALESCE(json_extract(m.data, '$.tokens.cache.read'), 0) AS cache_read, \
+             COALESCE(json_extract(m.data, '$.tokens.cache.write'), 0) AS cache_write, \
+             COALESCE(json_extract(m.data, '$.cost'), 0) AS cost \
+             FROM session_message m \
+             LEFT JOIN session_v2 s ON s.id = m.session_id \
+             WHERE m.type = 'assistant' AND m.time_created >= {cutoff_ms} \
+               AND json_extract(m.data, '$.tokens') IS NOT NULL;"
+        );
+        if let Some(rows) = sqlite_json(db_path, &query) {
+            for row in &rows {
+                let cache_read = num(row.get("cache_read"));
+                let input = num(row.get("input"))
+                    + cache_read
+                    + num(row.get("cache_write"));
+                let output = num(row.get("output")) + num(row.get("reasoning"));
+                if input + output == 0 {
+                    continue;
+                }
+                let usage = Usage {
+                    input,
+                    cached: cache_read,
+                    output,
+                    reasoning: num(row.get("reasoning")),
+                    total: input + output,
+                    requests: 1,
+                    cost_usd: row.get("cost").and_then(|v| v.as_f64()).unwrap_or(0.0),
+                };
+                let provider_id = str_ref(row, "provider_id");
+                let model = str_ref(row, "model");
+                let label = match (provider_id.is_empty(), model.is_empty()) {
+                    (false, false) => format!("{provider_id}/{model}"),
+                    (false, true) => provider_id.to_string(),
+                    (true, false) => model.to_string(),
+                    (true, true) => "unknown".to_string(),
+                };
+                let title: String = str_ref(row, "title").chars().take(60).collect();
+                events.push(make_event(
+                    row.get("ts").and_then(parse_ts),
+                    &usage,
+                    &label,
+                    str_ref(row, "place"),
+                    str_ref(row, "session_id"),
+                    &title,
+                ));
+            }
+            return json!({"events": events, "rate_limits": [], "plan": "", "used": true});
+        }
+    }
+
+    // Legacy schema: message (+ session / project)
+    let msg_cols = cols("message");
+    if msg_cols.contains("data") {
+        let ses_cols = cols("session");
+        let proj_cols = cols("project");
+        let mut place_expr = "''".to_string();
+        let mut title_expr = "''".to_string();
+        let mut join = String::new();
+        if msg_cols.contains("session_id") && !ses_cols.is_empty() {
+            join.push_str("LEFT JOIN session s ON s.id = m.session_id ");
+            if ses_cols.contains("directory") {
+                place_expr = "COALESCE(s.directory, '')".into();
+            }
+            if ses_cols.contains("title") {
+                title_expr = "COALESCE(s.title, '')".into();
+            }
+            if ses_cols.contains("project_id") && proj_cols.contains("worktree") {
+                join.push_str("LEFT JOIN project pr ON pr.id = s.project_id ");
+                place_expr = if ses_cols.contains("directory") {
+                    "COALESCE(NULLIF(s.directory, ''), pr.worktree, '')".into()
+                } else {
+                    "COALESCE(pr.worktree, '')".into()
+                };
+            }
+        }
+        let query = format!(
+            "SELECT m.data AS data, {place_expr} AS place, {title_expr} AS title \
+             FROM message m {join}WHERE m.time_created >= {cutoff_ms};"
+        );
+        if let Some(rows) = sqlite_json(db_path, &query) {
+            for row in &rows {
+                let message: Value = match serde_json::from_str(str_ref(row, "data")) {
+                    Ok(v) => v,
+                    Err(_) => continue,
+                };
+                if let Some(usage) = opencode_usage(&message) {
+                    let when = message
+                        .get("time")
+                        .and_then(|t| t.get("created"))
+                        .and_then(parse_ts);
+                    let title: String = str_ref(row, "title").chars().take(60).collect();
+                    events.push(make_event(
+                        when,
+                        &usage,
+                        &opencode_label(&message),
+                        str_ref(row, "place"),
+                        str_ref(&message, "sessionID"),
+                        &title,
+                    ));
+                }
+            }
+            return json!({"events": events, "rate_limits": [], "plan": "", "used": true});
+        }
+    }
+    json!({"events": [], "rate_limits": [], "plan": "", "used": false})
+}
+
 fn collect_opencode(cache: &mut FileCache, keep: &mut HashSet<String>) -> Provider {
     let mut provider = Provider::new("opencode", "OpenCode", "本機 OpenCode 紀錄");
     let base = match std::env::var("XDG_DATA_HOME") {
@@ -1043,135 +1284,34 @@ fn collect_opencode(cache: &mut FileCache, keep: &mut HashSet<String>) -> Provid
     let db_path = root.join("opencode.db");
     let mut used_db = false;
     if db_path.is_file() {
-        let columns = |table: &str| -> HashSet<String> {
-            sqlite_json(&db_path, &format!("PRAGMA table_info({table});"))
-                .map(|rows| {
-                    rows.iter()
-                        .filter_map(|r| r.get("name").and_then(|v| v.as_str()))
-                        .map(|s| s.to_string())
-                        .collect()
-                })
-                .unwrap_or_default()
+        // Stamp covers the DB plus WAL/SHM sidecars: writes land in the
+        // WAL first, so the main file alone can look unchanged.
+        let stamp_of = |path: &Path| -> String {
+            match std::fs::metadata(path) {
+                Ok(m) => {
+                    let nanos = m
+                        .modified()
+                        .ok()
+                        .and_then(|t| t.duration_since(UNIX_EPOCH).ok())
+                        .map(|d| d.as_nanos())
+                        .unwrap_or(0);
+                    format!("{nanos}:{}", m.len())
+                }
+                Err(_) => "0:0".to_string(),
+            }
         };
-
-        // OpenCode v2 schema: session_message + session_v2
-        if columns("session_message").contains("data")
-            && !columns("session_v2").is_empty()
-        {
-            let cutoff_ms = (now_epoch() - 35 * 86_400) * 1000;
-            let query = format!(
-                "SELECT m.time_created AS ts, m.session_id AS session_id, \
-                 COALESCE(s.directory, '') AS place, COALESCE(s.title, '') AS title, \
-                 COALESCE(json_extract(m.data, '$.model.id'), \
-                          json_extract(s.model, '$.id'), '') AS model, \
-                 COALESCE(json_extract(m.data, '$.model.providerID'), \
-                          json_extract(s.model, '$.providerID'), '') AS provider_id, \
-                 COALESCE(json_extract(m.data, '$.tokens.input'), 0) AS input, \
-                 COALESCE(json_extract(m.data, '$.tokens.output'), 0) AS output, \
-                 COALESCE(json_extract(m.data, '$.tokens.reasoning'), 0) AS reasoning, \
-                 COALESCE(json_extract(m.data, '$.tokens.cache.read'), 0) AS cache_read, \
-                 COALESCE(json_extract(m.data, '$.tokens.cache.write'), 0) AS cache_write, \
-                 COALESCE(json_extract(m.data, '$.cost'), 0) AS cost \
-                 FROM session_message m \
-                 LEFT JOIN session_v2 s ON s.id = m.session_id \
-                 WHERE m.type = 'assistant' AND m.time_created >= {cutoff_ms} \
-                   AND json_extract(m.data, '$.tokens') IS NOT NULL;"
-            );
-            if let Some(rows) = sqlite_json(&db_path, &query) {
-                for row in &rows {
-                    let cache_read = num(row.get("cache_read"));
-                    let input = num(row.get("input"))
-                        + cache_read
-                        + num(row.get("cache_write"));
-                    let output = num(row.get("output")) + num(row.get("reasoning"));
-                    if input + output == 0 {
-                        continue;
-                    }
-                    let usage = Usage {
-                        input,
-                        cached: cache_read,
-                        output,
-                        reasoning: num(row.get("reasoning")),
-                        total: input + output,
-                        requests: 1,
-                        cost_usd: row.get("cost").and_then(|v| v.as_f64()).unwrap_or(0.0),
-                    };
-                    let provider_id = str_field(row, "provider_id");
-                    let model = str_field(row, "model");
-                    let label = match (provider_id.is_empty(), model.is_empty()) {
-                        (false, false) => format!("{provider_id}/{model}"),
-                        (false, true) => provider_id,
-                        (true, false) => model,
-                        (true, true) => "unknown".to_string(),
-                    };
-                    let title: String =
-                        str_field(row, "title").chars().take(60).collect();
-                    provider.add(
-                        row.get("ts").and_then(parse_ts),
-                        &usage,
-                        &label,
-                        &str_field(row, "place"),
-                        &str_field(row, "session_id"),
-                        &title,
-                    );
-                }
-                used_db = true;
-            }
-        }
-        let msg_cols = columns("message");
-        if !used_db && msg_cols.contains("data") {
-            let ses_cols = columns("session");
-            let proj_cols = columns("project");
-            let mut place_expr = "''".to_string();
-            let mut title_expr = "''".to_string();
-            let mut join = String::new();
-            if msg_cols.contains("session_id") && !ses_cols.is_empty() {
-                join.push_str("LEFT JOIN session s ON s.id = m.session_id ");
-                if ses_cols.contains("directory") {
-                    place_expr = "COALESCE(s.directory, '')".into();
-                }
-                if ses_cols.contains("title") {
-                    title_expr = "COALESCE(s.title, '')".into();
-                }
-                if ses_cols.contains("project_id") && proj_cols.contains("worktree") {
-                    join.push_str("LEFT JOIN project pr ON pr.id = s.project_id ");
-                    place_expr = if ses_cols.contains("directory") {
-                        "COALESCE(NULLIF(s.directory, ''), pr.worktree, '')".into()
-                    } else {
-                        "COALESCE(pr.worktree, '')".into()
-                    };
-                }
-            }
-            let cutoff_ms = (now_epoch() - 35 * 86_400) * 1000;
-            let query = format!(
-                "SELECT m.data AS data, {place_expr} AS place, {title_expr} AS title \
-                 FROM message m {join}WHERE m.time_created >= {cutoff_ms};"
-            );
-            if let Some(rows) = sqlite_json(&db_path, &query) {
-                for row in &rows {
-                    let raw = str_field(row, "data");
-                    let message: Value = match serde_json::from_str(&raw) {
-                        Ok(v) => v,
-                        Err(_) => continue,
-                    };
-                    if let Some(usage) = opencode_usage(&message) {
-                        let when = message
-                            .get("time")
-                            .and_then(|t| t.get("created"))
-                            .and_then(parse_ts);
-                        let title: String = str_field(row, "title").chars().take(60).collect();
-                        provider.add(
-                            when,
-                            &usage,
-                            &opencode_label(&message),
-                            &str_field(row, "place"),
-                            &str_field(&message, "sessionID"),
-                            &title,
-                        );
-                    }
-                }
-                used_db = true;
-            }
+        let stamp = format!(
+            "{}|{}|{}",
+            stamp_of(&db_path),
+            stamp_of(&root.join("opencode.db-wal")),
+            stamp_of(&root.join("opencode.db-shm"))
+        );
+        let key = format!("opencode-db:{}", db_path.to_string_lossy());
+        keep.insert(key.clone());
+        let result = cache.get_stamped(&key, &stamp, || parse_opencode_db(&db_path));
+        if result.get("used").and_then(|v| v.as_bool()) == Some(true) {
+            replay(&mut provider, result);
+            used_db = true;
         }
     }
     if !used_db {
@@ -1201,8 +1341,7 @@ fn collect_opencode(cache: &mut FileCache, keep: &mut HashSet<String>) -> Provid
         );
         for path in files {
             keep.insert(path.to_string_lossy().to_string());
-            let map = session_map.clone();
-            let result = cache.get(&path, move |p: &Path| {
+            let result = cache.get(&path, |p: &Path| {
                 let empty = json!({"events": [], "rate_limits": [], "plan": ""});
                 let text = match std::fs::read_to_string(p) {
                     Ok(t) => t,
@@ -1219,7 +1358,7 @@ fn collect_opencode(cache: &mut FileCache, keep: &mut HashSet<String>) -> Provid
                             .and_then(|t| t.get("created"))
                             .and_then(parse_ts);
                         let sid = str_field(&message, "sessionID");
-                        let (place, title) = map
+                        let (place, title) = session_map
                             .get(&sid)
                             .cloned()
                             .unwrap_or_default();
@@ -1233,7 +1372,7 @@ fn collect_opencode(cache: &mut FileCache, keep: &mut HashSet<String>) -> Provid
                     None => empty,
                 }
             });
-            replay(&mut provider, &result);
+            replay(&mut provider, result);
         }
     }
     if provider.status != "ok" {
@@ -1298,19 +1437,36 @@ fn api_cache_ttl<F: FnOnce() -> Result<Value, String>>(
         if let Ok(text) = std::fs::read_to_string(&path) {
             if let Ok(v) = serde_json::from_str::<Value>(&text) {
                 let fetched = v.get("fetched_at").and_then(|x| x.as_i64()).unwrap_or(0);
-                if now_epoch() - fetched < ttl {
+                let age = now_epoch() - fetched;
+                if age < ttl {
                     if let Some(data) = v.get("data") {
                         return Ok(data.clone());
+                    }
+                }
+                // Recent failure: back off instead of curling every poll.
+                if age < 60 {
+                    if let Some(error) = v.get("error").and_then(|x| x.as_str()) {
+                        return Err(error.to_string());
                     }
                 }
             }
         }
     }
-    let data = fetch()?;
     let _ = std::fs::create_dir_all(cache_dir());
-    let payload = json!({"fetched_at": now_epoch(), "data": data});
-    let _ = std::fs::write(&path, payload.to_string());
-    Ok(data)
+    match fetch() {
+        Ok(data) => {
+            let payload = json!({"fetched_at": now_epoch(), "data": data});
+            let _ = std::fs::write(&path, payload.to_string());
+            Ok(data)
+        }
+        Err(error) => {
+            // Keep any stale data for a later successful refresh, but
+            // stamp the failure so the next polls skip the network.
+            let payload = json!({"fetched_at": now_epoch(), "error": error});
+            let _ = std::fs::write(&path, payload.to_string());
+            Err(error)
+        }
+    }
 }
 
 fn start_of_window_epoch() -> i64 {
@@ -1518,7 +1674,7 @@ fn global_ranking(providers: &[Provider], kind: usize, grand_30d: u64) -> Vec<Va
         .collect()
 }
 
-fn collect(refresh: bool, use_api: bool, use_cache: bool) -> Value {
+fn collect(refresh: bool, use_api: bool, use_cache: bool, include_local: bool) -> Value {
     let config = load_config();
     let mut cache = FileCache::new(use_cache);
     let mut keep: HashSet<String> = HashSet::new();
@@ -1570,7 +1726,7 @@ fn collect(refresh: bool, use_api: bool, use_cache: bool) -> Value {
         "top_models": global_ranking(&providers, 0, grand),
         "top_places": global_ranking(&providers, 1, grand),
         "top_sessions": global_ranking(&providers, 2, grand),
-        "local": local_status(),
+        "local": if include_local { local_status() } else { Value::Null },
         "needs_setup": !std::path::Path::new(&format!(
             "{}/.config/tokensteve/config.json",
             std::env::var("HOME").unwrap_or_default())).exists(),
@@ -1784,7 +1940,7 @@ fn main() {
     if has("--help") || has("-h") {
         println!(
             "TokenSteve {VERSION} — 追蹤 Codex / Gemini / Claude / OpenCode / GPT API 的 token 用量\n\n\
-             用法：tokensteve [--json] [--refresh] [--no-api] [--no-cache] [--init-config] [--version]\n       \
+             用法：tokensteve [--json] [--refresh] [--no-api] [--no-cache] [--no-local] [--init-config] [--version]\n       \
              tokensteve --check-update [--json]   檢查新版\n       \
              tokensteve --self-update             下載並安裝新版（pkexec）"
         );
@@ -1824,7 +1980,12 @@ fn main() {
     if has("--ping") {
         std::process::exit(ping_providers());
     }
-    let report = collect(has("--refresh"), !has("--no-api"), !has("--no-cache"));
+    let report = collect(
+        has("--refresh"),
+        !has("--no-api"),
+        !has("--no-cache"),
+        !has("--no-local"),
+    );
     if has("--json") {
         println!("{}", report);
     } else {
@@ -2065,7 +2226,7 @@ fn setup() -> i32 {
     } else {
         println!("更新通道：通（已是最新版 {VERSION}）");
     }
-    let report = collect(true, true, true);
+    let report = collect(true, true, true, false);
     if let Some(providers) = report.get("providers").and_then(|v| v.as_array()) {
         for provider in providers {
             let id = str_field(provider, "id");
@@ -2238,7 +2399,7 @@ fn notify_quota_refill(provider: &Provider) {
         .ok()
         .and_then(|t| serde_json::from_str(&t).ok())
         .unwrap_or(json!({}));
-    let mut current = Map::new();
+    let mut current = previous.as_object().cloned().unwrap_or_default();
     for limit in &provider.rate_limits {
         let label = str_field(limit, "label");
         let used = limit
@@ -2269,11 +2430,13 @@ fn notify_quota_refill(provider: &Provider) {
                 .spawn();
         }
     }
-    let _ = std::fs::create_dir_all(cache_dir());
-    let _ = std::fs::write(
-        &path,
-        serde_json::to_string(&Value::Object(current)).unwrap_or_default(),
-    );
+    if Value::Object(current.clone()) != previous {
+        let _ = std::fs::create_dir_all(cache_dir());
+        let _ = std::fs::write(
+            &path,
+            serde_json::to_string(&Value::Object(current)).unwrap_or_default(),
+        );
+    }
 }
 
 
@@ -2850,7 +3013,8 @@ fn local_status() -> Value {
     // Ollama running models
     let mut models = Vec::new();
     if let Ok(out) = std::process::Command::new("curl")
-        .args(["-s", "-m", "2", "http://127.0.0.1:11434/api/ps"])
+        .args(["-s", "--connect-timeout", "0.3", "-m", "1",
+               "http://127.0.0.1:11434/api/ps"])
         .output()
     {
         if let Ok(v) = serde_json::from_slice::<Value>(&out.stdout) {
