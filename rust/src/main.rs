@@ -16,7 +16,7 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::time::{SystemTime, UNIX_EPOCH};
 
-const VERSION: &str = "0.33.7";
+const VERSION: &str = "0.33.9";
 const CACHE_VERSION: u64 = 1;
 const PERIODS: [&str; 3] = ["today", "7d", "30d"];
 const PERIOD_LIMITS: [i64; 3] = [0, 6, 29];
@@ -1284,12 +1284,21 @@ fn api_cache<F: FnOnce() -> Result<Value, String>>(
     refresh: bool,
     fetch: F,
 ) -> Result<Value, String> {
+    api_cache_ttl(name, refresh, 600, fetch)
+}
+
+fn api_cache_ttl<F: FnOnce() -> Result<Value, String>>(
+    name: &str,
+    refresh: bool,
+    ttl: i64,
+    fetch: F,
+) -> Result<Value, String> {
     let path = cache_dir().join(format!("{name}-api.json"));
     if !refresh {
         if let Ok(text) = std::fs::read_to_string(&path) {
             if let Ok(v) = serde_json::from_str::<Value>(&text) {
                 let fetched = v.get("fetched_at").and_then(|x| x.as_i64()).unwrap_or(0);
-                if now_epoch() - fetched < 600 {
+                if now_epoch() - fetched < ttl {
                     if let Some(data) = v.get("data") {
                         return Ok(data.clone());
                     }
@@ -2115,7 +2124,7 @@ fn fetch_gpt_quota(refresh: bool) -> Option<Value> {
         .and_then(|t| t.get("access_token"))
         .and_then(|v| v.as_str()).unwrap_or("").to_string();
     if !access.is_empty() {
-        if let Some(v) = api_cache("gpt-quota", refresh, || {
+        if let Some(v) = api_cache_ttl("gpt-quota", refresh, 20, || {
             query(&access).ok_or_else(|| "quota query failed".to_string())
         }).ok().filter(|v| v.get("rate_limit").is_some()) {
             return Some(v);
@@ -2170,12 +2179,12 @@ fn fetch_gpt_quota(refresh: bool) -> Option<Value> {
 }
 
 fn apply_gpt_quota(provider: &mut Provider, refresh: bool) {
-    if !provider.rate_limits.is_empty() {
-        return;
-    }
+    // Live quota API wins: session-file rate_limits are snapshots from the
+    // last Codex run and stay at 100% after a reset until Codex runs again.
     let Some(usage) = fetch_gpt_quota(refresh) else {
         return;
     };
+    let mut fresh = Vec::new();
     if provider.plan.is_empty() {
         provider.plan = str_field(&usage, "plan_type");
     }
@@ -2200,7 +2209,7 @@ fn apply_gpt_quota(provider: &mut Provider, refresh: bool) {
         } else {
             fallback.to_string()
         };
-        provider.rate_limits.push(json!({
+        fresh.push(json!({
             "label": label,
             "used_percent": window.get("used_percent")
                 .and_then(|v| v.as_f64()).unwrap_or(0.0),
@@ -2208,6 +2217,9 @@ fn apply_gpt_quota(provider: &mut Provider, refresh: bool) {
             "resets_at": window.get("reset_at")
                 .and_then(parse_ts).map(format_local),
         }));
+    }
+    if !fresh.is_empty() {
+        provider.rate_limits = fresh;
     }
     if !provider.rate_limits.is_empty() && provider.status != "ok" {
         provider.status = "ok".into();

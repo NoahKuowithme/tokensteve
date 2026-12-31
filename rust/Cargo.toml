@@ -1,6 +1,6 @@
 [package]
 name = "tokensteve"
-version = "0.33.7"
+version = "0.33.9"
 edition = "2021"
 description = "TokenSteve: track AI token usage (Codex, Gemini, Claude, OpenCode, GPT API) for the KDE Plasma panel"
 license = "MIT"

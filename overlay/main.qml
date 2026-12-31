@@ -574,7 +574,7 @@ Window {
     // Remote API results are cached 10 min in the backend, so this
     // mainly picks up local CLI logs in near real time.
     Timer {
-        interval: root.expanded ? 15000 : 30000
+        interval: root.expanded ? 10000 : 15000
         running: true
         repeat: true
         triggeredOnStart: true
@@ -583,7 +583,7 @@ Window {
 
     onExpandedChanged: {
         if (expanded) {
-            root.refresh(false);
+            root.refresh(true);
             updateExecutable.connectSource(
                 "/usr/bin/tokensteve --check-update --json");
         }
