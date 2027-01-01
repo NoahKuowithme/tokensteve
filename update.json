@@ -1,6 +1,6 @@
 {
-  "version": "0.33.11",
+  "version": "0.33.12",
   "deb_url": "https://api.github.com/repos/NoahKuowithme/tokensteve/contents/dist/tokensteve_0.33.11_amd64.deb.b64",
   "sha256": "3f50ce84c8c55390d047840a5ebcb78264405bb3079fa441aab4121ce52c3fe3",
-  "notes": "更新至 0.33.11：極致優化（展開面板不再強制重查全部 API、額度/API/GPU 平行查詢、快取精簡、report 去重不重建、歌詞視窗化、音樂輪詢加速與 seek 不回跳）"
+  "notes": "更新至 0.33.12：音樂區新增搜尋（Spotify/本地，點播）"
 }

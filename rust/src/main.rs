@@ -16,7 +16,7 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::time::{SystemTime, UNIX_EPOCH};
 
-const VERSION: &str = "0.33.11";
+const VERSION: &str = "0.33.12";
 const CACHE_VERSION: u64 = 4;
 const PERIODS: [&str; 3] = ["today", "7d", "30d"];
 const PERIOD_LIMITS: [i64; 3] = [0, 6, 29];
@@ -2111,6 +2111,82 @@ fn init_config() -> i32 {
     0
 }
 
+// ------------------------------------------------------- music search ---
+fn url_encode(s:&str)->String{let mut o=String::new();for b in s.bytes(){match b{b'A'..=b'Z'|b'a'..=b'z'|b'0'..=b'9'|b'-'|b'_'|b'.'|b'~'=>o.push(b as char),_=>o.push_str(&format!("%{b:02X}"))}}o}
+fn spotify_creds()->(String,String){
+ let cfg=load_config();
+ let mut id=cfg_value(&cfg,"spotify_client_id",&["SPOTIPY_CLIENT_ID","SPOTIFY_CLIENT_ID"]);
+ let mut sec=cfg_value(&cfg,"spotify_client_secret",&["SPOTIPY_CLIENT_SECRET","SPOTIFY_CLIENT_SECRET"]);
+ if id.is_empty()||sec.is_empty(){
+  if let Ok(t)=std::fs::read_to_string(home_dir().join(".spotify_env")){
+   for line in t.lines(){let l=line.trim().trim_start_matches("export ").trim();
+    if let Some((k,v))=l.split_once('='){let v=v.trim().trim_matches('"').trim_matches('\'');
+     match k.trim(){"SPOTIPY_CLIENT_ID"|"SPOTIFY_CLIENT_ID"=>id=v.into(),"SPOTIPY_CLIENT_SECRET"|"SPOTIFY_CLIENT_SECRET"=>sec=v.into(),_=>{}}}}}
+ }
+ (id,sec)
+}
+fn spotify_search(q:&str)->Result<Vec<Value>,String>{
+ let (id,sec)=spotify_creds();
+ if id.is_empty()||sec.is_empty(){return Err("未設定 Spotify API（~/.spotify_env）".into())}
+ // token via curl stdin config (secret never in argv)
+ let mut cfg=format!("url = \"https://accounts.spotify.com/api/token\"\nsilent\nmax-time = 6\ndata = \"grant_type=client_credentials\"\nuser = \"{}:{}\"\n",id.replace('"',""),sec.replace('"',""));
+ cfg.push_str("write-out = \"\\n%{http_code}\"\n");
+ let mut child=Command::new("curl").args(["-K","-"]).stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::null()).spawn().map_err(|_|"curl unavailable".to_string())?;
+ if let Some(mut i)=child.stdin.take(){let _=i.write_all(cfg.as_bytes());}
+ let mut out=String::new(); if let Some(mut o)=child.stdout.take(){let _=o.read_to_string(&mut out);} let _=child.wait();
+ let body=out.rsplit('\n').nth(1).unwrap_or(&out);
+ let tok:Value=serde_json::from_str(body).map_err(|_|"Spotify 授權失敗".to_string())?;
+ let token=str_field(&tok,"access_token"); if token.is_empty(){return Err("Spotify 授權失敗".into())}
+ let url=format!("https://api.spotify.com/v1/search?q={}&type=track&limit=8",url_encode(q));
+ let data=curl_json(&url,&[format!("Authorization: Bearer {token}")])?;
+ let mut v=Vec::new();
+ if let Some(items)=data.pointer("/tracks/items").and_then(|x|x.as_array()){
+  for t in items.iter().take(8){
+   v.push(json!({"source":"spotify","title":str_field(t,"name"),
+    "artist":t.pointer("/artists/0/name").and_then(|x|x.as_str()).unwrap_or(""),
+    "duration_ms":t.get("duration_ms").and_then(|x|x.as_u64()).unwrap_or(0),
+    "uri":str_field(t,"uri")}));
+  }}
+ Ok(v)
+}
+fn local_search(q:&str)->Vec<Value>{
+ let ql=q.to_lowercase(); let mut v=Vec::new();
+ let roots=[home_dir().join("Music"),home_dir().join("音樂")];
+ let mut stack:Vec<(PathBuf,u8)>=roots.into_iter().filter(|p|p.is_dir()).map(|p|(p,0)).collect();
+ let mut seen=0usize;
+ while let Some((dir,depth))=stack.pop(){
+  if v.len()>=8||seen>20000{break}
+  if let Ok(rd)=std::fs::read_dir(&dir){
+   for e in rd.flatten(){seen+=1;let path=e.path();
+    if path.is_dir(){if depth<4{stack.push((path,depth+1));}continue}
+    let ext=path.extension().and_then(|x|x.to_str()).unwrap_or("").to_lowercase();
+    if !matches!(ext.as_str(),"flac"|"mp3"|"wav"|"m4a"|"ogg"|"opus"){continue}
+    let name=path.file_stem().and_then(|x|x.to_str()).unwrap_or("").to_string();
+    if name.to_lowercase().contains(&ql){
+     v.push(json!({"source":"local","title":name,"artist":"","duration_ms":0,"uri":path.to_string_lossy()}));
+     if v.len()>=8{break}
+    }}}}
+ v
+}
+fn music_search(q:&str)->Value{
+ let (spotify,error)=match spotify_search(q){Ok(v)=>(v,String::new()),Err(e)=>(Vec::new(),e)};
+ json!({"query":q,"spotify":spotify,"local":local_search(q),"error":error})
+}
+fn music_play(uri:&str)->i32{
+ if uri.starts_with("spotify:track:")&&uri.len()<64&&uri.chars().all(|c|c.is_ascii_alphanumeric()||c==':'){
+  let ok=Command::new("busctl").args(["--user","call","org.mpris.MediaPlayer2.spotify","/org/mpris/MediaPlayer2","org.mpris.MediaPlayer2.Player","OpenUri","s",uri]).stdout(Stdio::null()).stderr(Stdio::null()).status().map(|s|s.success()).unwrap_or(false);
+  if !ok{let _=Command::new("spotify").args(["--uri",uri]).stdout(Stdio::null()).stderr(Stdio::null()).spawn();}
+  return 0;
+ }
+ let path=Path::new(uri);
+ let ext=path.extension().and_then(|x|x.to_str()).unwrap_or("").to_lowercase();
+ if path.is_file()&&matches!(ext.as_str(),"flac"|"mp3"|"wav"|"m4a"|"ogg"|"opus"){
+  let _=Command::new("xdg-open").arg(path).stdout(Stdio::null()).stderr(Stdio::null()).spawn();
+  return 0;
+ }
+ eprintln!("不支援的播放目標");1
+}
+
 fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
     let has = |flag: &str| args.iter().any(|a| a == flag);
@@ -2153,6 +2229,15 @@ fn main() {
     }
     if has("--self-update") {
         std::process::exit(self_update(&load_config()));
+    }
+    if has("--music-search") {
+        let q = args.iter().skip_while(|a| *a != "--music-search").nth(1).cloned().unwrap_or_default();
+        println!("{}", music_search(&q));
+        return;
+    }
+    if has("--music-play") {
+        let uri = args.iter().skip_while(|a| *a != "--music-play").nth(1).cloned().unwrap_or_default();
+        std::process::exit(music_play(&uri));
     }
     if has("--ping") {
         std::process::exit(ping_providers());
