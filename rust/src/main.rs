@@ -16,7 +16,7 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::time::{SystemTime, UNIX_EPOCH};
 
-const VERSION: &str = "0.33.12";
+const VERSION: &str = "0.33.13";
 const CACHE_VERSION: u64 = 4;
 const PERIODS: [&str; 3] = ["today", "7d", "30d"];
 const PERIOD_LIMITS: [i64; 3] = [0, 6, 29];
@@ -2136,7 +2136,7 @@ fn spotify_search(q:&str)->Result<Vec<Value>,String>{
  let mut out=String::new(); if let Some(mut o)=child.stdout.take(){let _=o.read_to_string(&mut out);} let _=child.wait();
  let body=out.rsplit('\n').nth(1).unwrap_or(&out);
  let tok:Value=serde_json::from_str(body).map_err(|_|"Spotify 授權失敗".to_string())?;
- let token=str_field(&tok,"access_token"); if token.is_empty(){return Err("Spotify 授權失敗".into())}
+ let token=str_field(&tok,"access_token"); if token.is_empty(){return Err(format!("Spotify 授權失敗（{}）",tok.get("error_description").and_then(|x|x.as_str()).unwrap_or("檢查 ~/.spotify_env 的 SPOTIPY_CLIENT_ID/SECRET")))}
  let url=format!("https://api.spotify.com/v1/search?q={}&type=track&limit=8",url_encode(q));
  let data=curl_json(&url,&[format!("Authorization: Bearer {token}")])?;
  let mut v=Vec::new();
@@ -2168,9 +2168,10 @@ fn local_search(q:&str)->Vec<Value>{
     }}}}
  v
 }
-fn music_search(q:&str)->Value{
- let (spotify,error)=match spotify_search(q){Ok(v)=>(v,String::new()),Err(e)=>(Vec::new(),e)};
- json!({"query":q,"spotify":spotify,"local":local_search(q),"error":error})
+fn music_search(q:&str,source:&str)->Value{
+ let (spotify,error)=if source=="local"{(Vec::new(),String::new())}else{match spotify_search(q){Ok(v)=>(v,String::new()),Err(e)=>(Vec::new(),e)}};
+ let local=if source=="spotify"{Vec::new()}else{local_search(q)};
+ json!({"query":q,"source":source,"spotify":spotify,"local":local,"error":error})
 }
 fn music_play(uri:&str)->i32{
  if uri.starts_with("spotify:track:")&&uri.len()<64&&uri.chars().all(|c|c.is_ascii_alphanumeric()||c==':'){
@@ -2232,7 +2233,8 @@ fn main() {
     }
     if has("--music-search") {
         let q = args.iter().skip_while(|a| *a != "--music-search").nth(1).cloned().unwrap_or_default();
-        println!("{}", music_search(&q));
+        let src=args.iter().skip_while(|a| *a != "--source").nth(1).cloned().unwrap_or_else(||"spotify".into());
+        println!("{}", music_search(&q,&src));
         return;
     }
     if has("--music-play") {

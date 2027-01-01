@@ -88,16 +88,17 @@ PlasmoidItem {
     property var searchResults: []
     property string searchError: ""
     property bool searchBusy: false
+    property string searchSource: "spotify"
     function runMusicSearch(q) {
         q = q.trim();
-        if (q.length < 2) { root.searchResults = []; root.searchError = ""; return; }
+        if (q.length < 1) { root.searchResults = []; root.searchError = ""; return; }
         root.searchBusy = true;
         var esc = q.replace(/'/g, "'\\''");
-        searchExecutable.connectSource("tokensteve --music-search '" + esc + "' # " + Date.now());
+        searchExecutable.connectSource("/usr/bin/tokensteve --music-search '" + esc + "' --source " + root.searchSource + " # " + Date.now());
     }
     function playSearchResult(uri) {
         var esc = uri.replace(/'/g, "'\\''");
-        seekExecutable.connectSource("tokensteve --music-play '" + esc + "' # " + Date.now());
+        seekExecutable.connectSource("/usr/bin/tokensteve --music-play '" + esc + "' # " + Date.now());
         quickPollTimer.restart();
     }
 
@@ -620,8 +621,8 @@ PlasmoidItem {
             try {
                 var d = JSON.parse(data["stdout"] || "{}");
                 root.searchResults = (d.spotify || []).concat(d.local || []);
-                root.searchError = d.error || "";
-            } catch (e) { root.searchError = "搜尋失敗"; }
+                root.searchError = d.error || (root.searchResults.length === 0 ? "找不到結果" : "");
+            } catch (e) { root.searchError = "搜尋失敗：後端無回應（/usr/bin/tokensteve --music-search）"; }
         }
     }
     function pollMusic() {
@@ -1863,6 +1864,22 @@ PlasmoidItem {
                                 + " next # " + Date.now());
                                 quickPollTimer.restart();
                                 root.clickFeedback(); }
+                        }
+                    }
+                    RowLayout {
+                        spacing: 6
+                        Repeater {
+                            model: [{k:"spotify",t:"Spotify"},{k:"local",t:"本地"},{k:"all",t:"全部"}]
+                            delegate: PlasmaComponents.Button {
+                                text: modelData.t
+                                checkable: true
+                                checked: root.searchSource === modelData.k
+                                onClicked: { root.searchSource = modelData.k; root.runMusicSearch(musicSearchField.text); }
+                            }
+                        }
+                        PlasmaComponents.Button {
+                            text: i18n("搜尋")
+                            onClicked: root.runMusicSearch(musicSearchField.text)
                         }
                     }
                     PlasmaComponents.TextField {
