@@ -64,6 +64,27 @@ PlasmoidItem {
     property var nowPlaying: null
     property int musicMiss: 0
     property real waveTick: 0
+    // Cached derivations: Repeaters bind to these stable arrays instead
+    // of calling filter/slice functions, which recreated every delegate
+    // on every poll even when nothing had changed.
+    property var quotaList: []
+    property var activeList: []
+    property string inactiveNames: ""
+    property var totalsList: []
+    property var topModels6: []
+    property var rankList: []
+    property real compactPctValue: -1
+    property string compactLabel: "…"
+    property string petGlyphText: ""
+    property var localStatus: null
+    property string reportTime: ""
+    property string lastReportKey: ""
+    property string lastLocalKey: ""
+    property bool pendingRefresh: false
+    property bool musicBusy: false
+    property real optimisticUntil: 0
+    property real seekSuppressUntil: 0
+    property var lyricWindow: []
 
     Component.onCompleted: {
         // Enable once; restart only when the watcher script is newer
@@ -107,15 +128,18 @@ PlasmoidItem {
         var xhr = new XMLHttpRequest();
         var q = encodeURIComponent(root.nowPlaying.artist + " " + root.nowPlaying.title.replace(/\s*[\(\[].*$/, ""));
         xhr.onreadystatechange = function () {
-            if (xhr.readyState !== XMLHttpRequest.DONE || xhr.status !== 200) return;
-            try {
-                var d = JSON.parse(xhr.responseText);
-                if (d.results && d.results.length && d.results[0].artworkUrl100) {
-                    root.coverUrl = d.results[0].artworkUrl100.replace("100x100", "600x600");
-                    root.cachePut(root.coverCache, root.coverCacheOrder,
-                                  key, root.coverUrl);
-                }
-            } catch (e) {}
+            if (xhr.readyState !== XMLHttpRequest.DONE) return;
+            if (key !== root.coverTrack) return; // stale track response
+            var url = "";
+            if (xhr.status === 200) {
+                try {
+                    var d = JSON.parse(xhr.responseText);
+                    if (d.results && d.results.length && d.results[0].artworkUrl100)
+                        url = d.results[0].artworkUrl100.replace("100x100", "600x600");
+                } catch (e) {}
+            }
+            root.coverUrl = url;
+            root.cachePut(root.coverCache, root.coverCacheOrder, key, url);
         };
         xhr.open("GET", "https://itunes.apple.com/search?term=" + q + "&entity=song&limit=1");
         xhr.send();
@@ -128,44 +152,105 @@ PlasmoidItem {
         root.lyricTrack = key;
         if (root.lyricCache[key] !== undefined) {
             root.lyricLines = root.lyricCache[key];
+            root.curLyric = -2;
             root.updateCurLyric();
             return;
         }
         root.lyricLines = [];
+        root.rebuildLyricWindow();
+        var artist = root.nowPlaying.artist;
+        var title = root.nowPlaying.title.replace(/\s*[\(\[].*$/, "");
         var xhr = new XMLHttpRequest();
         var url = "https://lrclib.net/api/get?artist_name="
-            + encodeURIComponent(root.nowPlaying.artist)
-            + "&track_name=" + encodeURIComponent(root.nowPlaying.title.replace(/\s*[\(\[].*$/, ""));
+            + encodeURIComponent(artist)
+            + "&track_name=" + encodeURIComponent(title);
         xhr.onreadystatechange = function () {
-            if (xhr.readyState !== XMLHttpRequest.DONE || xhr.status !== 200)
-                return;
-            try {
-                var data = JSON.parse(xhr.responseText);
-                var text = data.syncedLyrics || data.plainLyrics || "";
-                var lines = [];
-                text.split("\n").forEach(function (line) {
-                    var m = line.match(/\[(\d+):(\d+(?:\.\d+)?)\]\s*(.*)/);
-                    if (m) {
-                        lines.push({ time: parseInt(m[1]) * 60 + parseFloat(m[2]),
-                                     text: m[3] });
-                    } else if (line.trim().length > 0) {
-                        lines.push({ time: -1, text: line.trim() });
-                    }
-                });
-                if (lines.length > 2000) lines = lines.slice(0, 2000);
-                root.lyricLines = lines;
-                root.cachePut(root.lyricCache, root.lyricCacheOrder, key, lines);
-                root.updateCurLyric();
-            } catch (e) {}
+            if (xhr.readyState !== XMLHttpRequest.DONE) return;
+            if (key !== root.lyricTrack) return; // stale track response
+            if (xhr.status === 200) {
+                try {
+                    var data = JSON.parse(xhr.responseText);
+                    root.applyLyrics(key, data.syncedLyrics
+                                     || data.plainLyrics || "");
+                    return;
+                } catch (e) {}
+            }
+            // Exact match missed (common with suffixes/features):
+            // one search fallback, then cache the negative result so
+            // A-B-A switches do not refetch a known miss.
+            root.fetchLyricsSearch(key, artist, title);
         };
         xhr.open("GET", url);
         xhr.send();
     }
 
+    function applyLyrics(key, text) {
+        var lines = [];
+        text.split("\n").forEach(function (line) {
+            var m = line.match(/\[(\d+):(\d+(?:\.\d+)?)\]\s*(.*)/);
+            if (m) {
+                lines.push({ time: parseInt(m[1]) * 60 + parseFloat(m[2]),
+                             text: m[3] });
+            } else if (line.trim().length > 0) {
+                lines.push({ time: -1, text: line.trim() });
+            }
+        });
+        if (lines.length > 2000) lines = lines.slice(0, 2000);
+        root.lyricLines = lines;
+        root.cachePut(root.lyricCache, root.lyricCacheOrder, key, lines);
+        root.curLyric = -2; // force window rebuild
+        root.updateCurLyric();
+    }
+
+    function fetchLyricsSearch(key, artist, title) {
+        var xhr = new XMLHttpRequest();
+        xhr.onreadystatechange = function () {
+            if (xhr.readyState !== XMLHttpRequest.DONE) return;
+            if (key !== root.lyricTrack) return;
+            if (xhr.status === 200) {
+                try {
+                    var results = JSON.parse(xhr.responseText);
+                    for (var i = 0; i < results.length; i++) {
+                        if (results[i].syncedLyrics) {
+                            root.applyLyrics(key, results[i].syncedLyrics);
+                            return;
+                        }
+                    }
+                    if (results.length && results[0].plainLyrics) {
+                        root.applyLyrics(key, results[0].plainLyrics);
+                        return;
+                    }
+                } catch (e) {}
+            }
+            root.applyLyrics(key, "");
+        };
+        xhr.open("GET", "https://lrclib.net/api/search?artist_name="
+                 + encodeURIComponent(artist)
+                 + "&track_name=" + encodeURIComponent(title));
+        xhr.send();
+    }
+
+    // Only ~7 lyric delegates exist at a time (was: one per line, up to
+    // 2000, each with a MouseArea, instantiated on panel open).
+    function rebuildLyricWindow() {
+        var lines = root.lyricLines;
+        var cur = root.curLyric;
+        var start = cur < 0 ? 0 : Math.max(0, cur - 2);
+        var end = cur < 0 ? Math.min(lines.length, 7)
+                          : Math.min(lines.length, cur + 5);
+        var win = [];
+        for (var i = start; i < end; i++)
+            win.push({ abs: i, time: lines[i].time, text: lines[i].text });
+        root.lyricWindow = win;
+    }
+
     property int curLyric: -1
     function updateCurLyric() {
         if (!root.nowPlaying || root.lyricLines.length === 0) {
-            root.curLyric = -1;
+            if (root.curLyric !== -1) {
+                root.curLyric = -1;
+                root.rebuildLyricWindow();
+            }
             return;
         }
         var pos = root.localPosition;
@@ -177,7 +262,10 @@ PlasmoidItem {
             else if (t < 0) { lo = mid + 1; }
             else { hi = mid - 1; }
         }
-        root.curLyric = idx;
+        if (idx !== root.curLyric) {
+            root.curLyric = idx;
+            root.rebuildLyricWindow();
+        }
     }
 
     function fmtTime(seconds) {
@@ -364,27 +452,51 @@ PlasmoidItem {
         if (pct >= 25) return "#a6e22e";
         return "#30d158";
     }
-    function compactPct() {
-        var codex = providerById("codex");
-        if (codex && codex.rate_limits && codex.rate_limits.length > 0)
-            return codex.rate_limits[0].used_percent;
-        return -1;
-    }
     function compactText() {
         if (!root.report) return "…";
         var mode = root.compactMode;
-        if (mode === "codexLimit") {
-            var codex = root.providerById("codex");
-            if (codex && codex.rate_limits.length > 0) {
-                return Math.round(codex.rate_limits[0].used_percent) + "%";
-            }
+        if (mode === "codexLimit" && root.codexProvider
+                && root.codexProvider.rate_limits.length > 0) {
+            return Math.round(
+                root.codexProvider.rate_limits[0].used_percent) + "%";
         }
         if (mode === "month") return root.fmt(root.report.totals["30d"].total);
         return root.fmt(root.report.totals.today.total);
     }
+    function updateRankList() {
+        root.rankList = root.report ? (root.rankTab === 0
+            ? root.report.top_models
+            : root.rankTab === 1
+                ? root.report.top_places
+                : root.report.top_sessions).slice(0, 5) : [];
+    }
+    function updateDerived() {
+        root.quotaList = root.quotaProviders();
+        root.activeList = root.activeProviders();
+        root.inactiveNames = root.inactiveProviderNames();
+        root.totalsList = root.report ? [
+            { label: i18n("今天"), value: root.report.totals.today },
+            { label: i18n("近 7 天"), value: root.report.totals["7d"] },
+            { label: i18n("近 30 天"), value: root.report.totals["30d"] }
+        ] : [];
+        root.topModels6 = root.report
+            ? root.report.top_models.slice(0, 6) : [];
+        root.compactPctValue = root.codexProvider
+            && root.codexProvider.rate_limits.length > 0
+            ? root.codexProvider.rate_limits[0].used_percent : -1;
+        root.compactLabel = root.compactText();
+        root.petGlyphText = root.petGlyph();
+        root.updateRankList();
+    }
+    onCompactModeChanged: root.compactLabel = root.compactText()
+    onPetModeChanged: root.petGlyphText = root.petGlyph()
+    onPanelModeChanged: if (root.expanded) root.pollMusic()
 
     function refresh(force) {
-        if (root.loading) return;
+        if (root.loading) {
+            if (force) root.pendingRefresh = true;
+            return;
+        }
         root.loading = true;
         var command = "/usr/bin/tokensteve --json" + (force ? " --refresh" : "")
             + (root.expanded ? "" : " --no-local");
@@ -398,19 +510,53 @@ PlasmoidItem {
         onNewData: function(sourceName, data) {
             executable.disconnectSource(sourceName);
             root.loading = false;
+            var raw = data["stdout"] || "";
             try {
-                root.report = JSON.parse(data["stdout"] || "");
-                root.codexProvider = root.providerById("codex");
-                root.watchQuota();
-                var today = root.report.totals.today.total;
-                if (root.lastToday >= 0 && today > root.lastToday) {
-                    root.recentChange = true;
-                    changeTimer.restart();
+                var localAt = raw.indexOf(',"local":');
+                var setupAt = raw.indexOf(',"needs_setup"');
+                var key = raw.replace(/"generated_at":"[^"]*"/, "");
+                if (localAt >= 0 && setupAt > localAt)
+                    key = key.slice(0, localAt) + key.slice(setupAt);
+                // Local probes (RAM/GPU/Ollama) update on their own
+                // property so they never churn the whole card tree.
+                if (localAt >= 0 && setupAt > localAt) {
+                    var local = JSON.parse(
+                        raw.slice(localAt + 9, setupAt));
+                    var localKey = JSON.stringify(local).replace(
+                        /"ram_used":\d+/, function (m) {
+                            return '"ram_used":' + Math.round(
+                                parseInt(m.slice(11)) / 104857600);
+                        });
+                    if (localKey !== root.lastLocalKey) {
+                        root.lastLocalKey = localKey;
+                        root.localStatus = local;
+                    }
                 }
-                root.lastToday = today;
-                root.errorText = "";
+                var timeMatch = raw.match(/"generated_at":"([^"]*)"/);
+                if (timeMatch)
+                    root.reportTime = timeMatch[1].replace("T", " ").slice(0, 19);
+                if (key === root.lastReportKey && root.report) {
+                    root.errorText = "";
+                } else {
+                    root.lastReportKey = key;
+                    root.report = JSON.parse(raw);
+                    root.codexProvider = root.providerById("codex");
+                    root.updateDerived();
+                    root.watchQuota();
+                    var today = root.report.totals.today.total;
+                    if (root.lastToday >= 0 && today > root.lastToday) {
+                        root.recentChange = true;
+                        changeTimer.restart();
+                    }
+                    root.lastToday = today;
+                    root.errorText = "";
+                }
             } catch (e) {
                 root.errorText = i18n("後端輸出無法解析，請在終端執行 tokensteve 檢查");
+            }
+            if (root.pendingRefresh) {
+                root.pendingRefresh = false;
+                root.refresh(true);
             }
         }
     }
@@ -450,8 +596,10 @@ PlasmoidItem {
         }
     }
     function pollMusic() {
+        if (root.musicBusy) return;
+        root.musicBusy = true;
         musicExecutable.connectSource(
-            "# " + Date.now() + "\nP=$(playerctl -p spotify metadata --format '{{playerName}}\t{{status}}\t{{title}}\t{{artist}}\t{{mpris:artUrl}}\t{{mpris:length}}' 2>/dev/null | head -1); [ -z \"$P\" ] && P=$(playerctl metadata --format '{{playerName}}\t{{status}}\t{{title}}\t{{artist}}\t{{mpris:artUrl}}\t{{mpris:length}}' 2>/dev/null | head -1); [ -n \"$P\" ] && printf '%s\t%s\n' \"$P\" \"$(playerctl -p \"$(printf %s \"$P\" | cut -f1)\" position 2>/dev/null || playerctl position 2>/dev/null)\"; printf '\\n'; cat ~/.cache/tokensteve/notification.json 2>/dev/null");
+            "# " + Date.now() + "\nP=$(playerctl -p spotify metadata --format '{{playerName}}\t{{status}}\t{{title}}\t{{artist}}\t{{mpris:artUrl}}\t{{mpris:length}}' 2>/dev/null); [ -z \"$P\" ] && P=$(playerctl metadata --format '{{playerName}}\t{{status}}\t{{title}}\t{{artist}}\t{{mpris:artUrl}}\t{{mpris:length}}' 2>/dev/null); if [ -n \"$P\" ]; then printf '%s\t%s\n' \"$P\" \"$(playerctl -p \"${P%%\t*}\" position 2>/dev/null)\"; else printf '\\n'; fi; IFS= read -r N < ~/.cache/tokensteve/notification.json 2>/dev/null; printf '%s' \"$N\"");
     }
 
     Plasma5Support.DataSource {
@@ -460,6 +608,7 @@ PlasmoidItem {
         connectedSources: []
         onNewData: function(sourceName, data) {
             musicExecutable.disconnectSource(sourceName);
+            root.musicBusy = false;
             var raw = data["stdout"] || "";
             var nl = raw.indexOf("\n");
             var stdout = (nl >= 0 ? raw.slice(0, nl) : raw).trim();
@@ -482,13 +631,31 @@ PlasmoidItem {
             root.musicMiss = 0;
             var parts = stdout.split("\t");
             if (parts.length >= 7) {
+                var pos = parseFloat(parts[6]) || 0;
+                var np = root.nowPlaying;
+                var sameTrack = np && np.player === parts[0]
+                    && np.title === parts[2] && np.artist === parts[3]
+                    && np.art === parts[4];
+                var status = parts[1];
+                if (sameTrack && Date.now() < root.optimisticUntil)
+                    status = np.status;
+                if (sameTrack && np.status === status) {
+                    if (status !== "Playing"
+                            || (Date.now() >= root.seekSuppressUntil
+                                && Math.abs(pos - root.localPosition) > 1.5)) {
+                        root.localPosition = pos;
+                        root.updateCurLyric();
+                    }
+                    return;
+                }
                 root.nowPlaying = {
-                    player: parts[0], status: parts[1], title: parts[2],
+                    player: parts[0], status: status, title: parts[2],
                     artist: parts[3], art: parts[4],
-                    position: parseFloat(parts[6]) || 0,
+                    position: pos,
                     length: (parseFloat(parts[5]) || 0) / 1000000
                 };
-                root.localPosition = root.nowPlaying.position;
+                if (!sameTrack || Date.now() >= root.seekSuppressUntil)
+                    root.localPosition = pos;
                 root.updateCurLyric();
                 root.fetchLyrics();
                 root.fetchCover();
@@ -497,13 +664,22 @@ PlasmoidItem {
     }
 
     Timer {
-        // 2s for notch responsiveness; 5s while the Token page is open
-        // (pill hidden, toast not visible there anyway).
-        interval: root.expanded && root.panelMode === 0 ? 5000 : 2000
+        // Music page / collapsed pill: ~1s track-change reaction.
+        // Token page: toast/pill hidden, poll lazily.
+        interval: root.expanded
+            ? (root.panelMode === 1 ? 800 : 3000) : 1200
         running: true
         repeat: true
         triggeredOnStart: true
         onTriggered: root.pollMusic()
+    }
+    Timer {
+        id: quickPollTimer
+        interval: 350
+        onTriggered: {
+            if (root.musicBusy) quickPollTimer.restart();
+            else root.pollMusic();
+        }
     }
 
     Timer {
@@ -567,11 +743,11 @@ PlasmoidItem {
         onTriggered: root.recentChange = false
     }
 
-    // Live polling: 15s while expanded, 30s in panel.
-    // Remote API results are cached 10 min in the backend, so this
-    // mainly picks up local CLI logs in near real time.
+    // Live polling: 8s on the Token page, 15s elsewhere. Quota TTL is
+    // 20s in the backend and remote APIs cache 10 min, so this mainly
+    // picks up local CLI logs in near real time.
     Timer {
-        interval: root.expanded ? 10000 : 15000
+        interval: root.expanded && root.panelMode === 0 ? 8000 : 15000
         running: true
         repeat: true
         triggeredOnStart: true
@@ -580,10 +756,10 @@ PlasmoidItem {
 
     onExpandedChanged: {
         if (expanded) {
-            root.refresh(true);
+            root.refresh(false);
             root.checkUpdate();
-            root.pollMusic();
         }
+        root.pollMusic();
     }
 
     compactRepresentation: MouseArea {
@@ -596,7 +772,7 @@ PlasmoidItem {
         Layout.minimumWidth: pill.implicitWidth
         Layout.preferredWidth: pill.implicitWidth
         Layout.maximumWidth: pill.implicitWidth
-        onClicked: { root.clickFeedback(); root.expanded = !root.expanded; }
+        onClicked: { root.expanded = !root.expanded; root.clickFeedback(); }
 
         Rectangle {
             id: pill
@@ -661,6 +837,8 @@ PlasmoidItem {
                     color: "transparent"
                     Image {
                         anchors.fill: parent
+                        asynchronous: true
+                        cache: true
                         source: root.nowPlaying && root.coverUrl
                             ? root.coverUrl
                             : Qt.resolvedUrl("../images/steve-" + root.steveFrame + ".png")
@@ -677,7 +855,7 @@ PlasmoidItem {
                             + ((root.toast.app + root.toast.summary).length > 40
                                 ? "…" : "")
                         : root.nowPlaying
-                            ? root.nowPlaying.title : root.compactText()
+                            ? root.nowPlaying.title : root.compactLabel
                     elide: Text.ElideRight
                     Layout.maximumWidth: root.toast ? 260 : 480
                     font.pointSize: Kirigami.Theme.defaultFont.pointSize * 1.3
@@ -704,11 +882,11 @@ PlasmoidItem {
                 }
                 Canvas {
                     id: pctRing
-                    visible: root.compactPct() >= 0
+                    visible: root.compactPctValue >= 0
                     width: pill.height - 6
                     height: pill.height - 6
                     anchors.verticalCenter: parent.verticalCenter
-                    property real pct: Math.max(0, root.compactPct())
+                    property real pct: Math.max(0, root.compactPctValue)
                     onPctChanged: requestPaint()
                     onPaint: {
                         var ctx = getContext("2d");
@@ -730,9 +908,9 @@ PlasmoidItem {
                 PlasmaComponents.Label {
                     visible: root.nowPlaying !== null
                         && plasmoid.configuration.showPctText !== false
-                    text: root.compactText()
-                    color: root.compactPct() >= 0
-                        ? root.pctColor(root.compactPct()) : "#ffd23d"
+                    text: root.compactLabel
+                    color: root.compactPctValue >= 0
+                        ? root.pctColor(root.compactPctValue) : "#ffd23d"
                     font.bold: true
                     font.pointSize: Kirigami.Theme.smallFont.pointSize
                 }
@@ -788,13 +966,13 @@ PlasmoidItem {
                     }
                 }
                 Item {
-                    visible: root.petGlyph().length > 0
+                    visible: root.petGlyphText.length > 0
                     Layout.preferredWidth: 44
                     Layout.preferredHeight: 44
                     PlasmaComponents.Label {
                         id: petLabel
                         anchors.centerIn: parent
-                        text: root.petGlyph()
+                        text: root.petGlyphText
                         font.pointSize: 22
                         SequentialAnimation on y {
                             running: root.expanded && root.animateSteve
@@ -873,7 +1051,7 @@ PlasmoidItem {
                                     }
                                 }
                             }
-                            onClicked: { root.clickFeedback(); root.panelMode = index; }
+                            onClicked: { root.panelMode = index; root.clickFeedback(); }
                         }
                     }
                     }
@@ -890,7 +1068,7 @@ PlasmoidItem {
                     display: PlasmaComponents.AbstractButton.IconOnly
                     Layout.preferredWidth: 44
                     Layout.preferredHeight: 44
-                    onClicked: { root.clickFeedback(); root.refresh(true); }
+                    onClicked: { root.refresh(true); root.clickFeedback(); }
                     PlasmaComponents.ToolTip.text: text
                     PlasmaComponents.ToolTip.visible: hovered
                 }
@@ -928,6 +1106,8 @@ PlasmoidItem {
             visible: root.panelMode === 1 && root.nowPlaying !== null
                 && root.coverUrl
             source: root.nowPlaying ? root.coverUrl : ""
+            asynchronous: true
+            cache: true
             fillMode: Image.PreserveAspectCrop
             opacity: 0.38
             sourceSize.width: 760
@@ -1045,11 +1225,7 @@ PlasmoidItem {
                         columns: 3
                         columnSpacing: 16
                         Repeater {
-                            model: root.report ? [
-                                { label: i18n("今天"), value: root.report.totals.today },
-                                { label: i18n("近 7 天"), value: root.report.totals["7d"] },
-                                { label: i18n("近 30 天"), value: root.report.totals["30d"] }
-                            ] : []
+                            model: root.totalsList
                             delegate: ColumnLayout {
                                 Layout.fillWidth: true
                                 Layout.preferredWidth: 1
@@ -1077,28 +1253,27 @@ PlasmoidItem {
 
                 // Donut: model share (dashboard style)
                 SteveCard {
-                    visible: root.report !== null && root.report.local
+                    visible: root.report !== null && root.localStatus !== null
                     PlasmaExtras.Heading { level: 3; text: i18n("本地模型") }
                     PlasmaComponents.Label {
-                        visible: root.report && root.report.local
-                            && root.report.local.gpu
-                        text: root.report && root.report.local.gpu
-                            ? root.report.local.gpu.name + " · VRAM "
-                              + root.report.local.gpu.vram_used_mb + "/"
-                              + root.report.local.gpu.vram_total_mb + " MB · GPU "
-                              + root.report.local.gpu.util_percent + "%" : ""
+                        visible: root.localStatus && root.localStatus.gpu
+                        text: root.localStatus && root.localStatus.gpu
+                            ? root.localStatus.gpu.name + " · VRAM "
+                              + root.localStatus.gpu.vram_used_mb + "/"
+                              + root.localStatus.gpu.vram_total_mb + " MB · GPU "
+                              + root.localStatus.gpu.util_percent + "%" : ""
                         color: "#ffffff"
                     }
                     PlasmaComponents.Label {
-                        text: root.report && root.report.local
-                            ? "RAM " + (root.report.local.ram_used / 1073741824).toFixed(1)
-                              + "/" + (root.report.local.ram_total / 1073741824).toFixed(1)
+                        text: root.localStatus
+                            ? "RAM " + (root.localStatus.ram_used / 1073741824).toFixed(1)
+                              + "/" + (root.localStatus.ram_total / 1073741824).toFixed(1)
                               + " GB" : ""
                         color: Qt.rgba(1, 1, 1, 0.55)
                     }
                     Repeater {
-                        model: root.report && root.report.local
-                            ? root.report.local.ollama_models : []
+                        model: root.localStatus
+                            ? root.localStatus.ollama_models : []
                         delegate: PlasmaComponents.Label {
                             text: "\u25CF " + modelData.name + " · "
                                 + (modelData.size_vram / 1073741824).toFixed(1)
@@ -1107,8 +1282,8 @@ PlasmoidItem {
                         }
                     }
                     PlasmaComponents.Label {
-                        visible: !root.report || !root.report.local
-                            || root.report.local.ollama_models.length === 0
+                        visible: !root.localStatus
+                            || root.localStatus.ollama_models.length === 0
                         text: i18n("Ollama 無載入中的模型")
                         color: Qt.rgba(1, 1, 1, 0.35)
                     }
@@ -1184,8 +1359,7 @@ PlasmoidItem {
                             Layout.fillWidth: true
                             spacing: 8
                             Repeater {
-                                model: root.report
-                                    ? root.report.top_models.slice(0, 6) : []
+                                model: root.topModels6
                                 delegate: RowLayout {
                                     Layout.fillWidth: true
                                     spacing: 8
@@ -1215,7 +1389,7 @@ PlasmoidItem {
 
                 // Provider quota cards (GPT / Claude / Gemini / ...)
                 Repeater {
-                    model: root.quotaProviders()
+                    model: root.quotaList
                     delegate: SteveCard {
                     PlasmaExtras.Heading {
                         level: 3
@@ -1319,16 +1493,12 @@ PlasmoidItem {
                                             * root.materialIntensity)
                                     }
                                 }
-                                onClicked: { root.clickFeedback(); root.rankTab = index; }
+                                onClicked: { root.rankTab = index; root.updateRankList(); root.clickFeedback(); }
                             }
                         }
                     }
                     Repeater {
-                        model: root.report ? (root.rankTab === 0
-                            ? root.report.top_models
-                            : root.rankTab === 1
-                                ? root.report.top_places
-                                : root.report.top_sessions).slice(0, 5) : []
+                        model: root.rankList
                         delegate: ColumnLayout {
                             Layout.fillWidth: true
                             spacing: 4
@@ -1391,7 +1561,7 @@ PlasmoidItem {
                     visible: root.report !== null
                     PlasmaExtras.Heading { level: 3; text: i18n("各來源") }
                     Repeater {
-                        model: root.activeProviders()
+                        model: root.activeList
                         delegate: ColumnLayout {
                             Layout.fillWidth: true
                             spacing: 4
@@ -1443,8 +1613,8 @@ PlasmoidItem {
                 }
 
                 PlasmaComponents.Label {
-                    visible: root.inactiveProviderNames().length > 0
-                    text: root.inactiveProviderNames() + i18n("：近 30 天無紀錄或未設定")
+                    visible: root.inactiveNames.length > 0
+                    text: root.inactiveNames + i18n("：近 30 天無紀錄或未設定")
                     opacity: root.secondaryOpacity
                     wrapMode: Text.WordWrap
                     Layout.fillWidth: true
@@ -1453,9 +1623,9 @@ PlasmoidItem {
 
                 PlasmaComponents.Label {
                     visible: root.report !== null
-                    text: root.report
+                    text: root.reportTime
                         ? i18n("更新於 %1 · 本機紀錄＋已設定的 Admin API",
-                               root.report.generated_at.replace("T", " ").slice(0, 19))
+                               root.reportTime)
                         : ""
                     opacity: root.secondaryOpacity
                     font.pointSize: Kirigami.Theme.smallFont.pointSize
@@ -1495,6 +1665,8 @@ PlasmoidItem {
                             border.color: Qt.rgba(1, 1, 1, 0.25)
                             Image {
                                 anchors.fill: parent
+                                asynchronous: true
+                                cache: true
                                 source: root.nowPlaying ? root.coverUrl : ""
                                 fillMode: Image.PreserveAspectCrop
                             }
@@ -1587,10 +1759,14 @@ PlasmoidItem {
                                 var target = mouse.x / seekBar.width
                                     * root.nowPlaying.length;
                                 root.localPosition = target;
-                                if (commit) musicExecutable.connectSource(
-                                    "# seek " + Date.now() + "\n"
-                                    + "playerctl position "
-                                    + target.toFixed(1));
+                                if (commit) {
+                                    root.seekSuppressUntil = Date.now() + 1500;
+                                    seekExecutable.connectSource(
+                                        "playerctl -p "
+                                        + root.nowPlaying.player
+                                        + " position " + target.toFixed(1)
+                                        + " # " + Date.now());
+                                }
                             }
                         }
                         Rectangle {
@@ -1623,9 +1799,11 @@ PlasmoidItem {
                             flat: true
                             Layout.preferredWidth: 64 * root.uiScale
                             Layout.preferredHeight: 64 * root.uiScale
-                            onClicked: { root.clickFeedback(); seekExecutable.connectSource(
+                            onClicked: { seekExecutable.connectSource(
                                 "playerctl -p " + root.nowPlaying.player
-                                + " previous # " + Date.now()); }
+                                + " previous # " + Date.now());
+                                quickPollTimer.restart();
+                                root.clickFeedback(); }
                         }
                         PlasmaComponents.ToolButton {
                             icon.name: root.nowPlaying
@@ -1635,14 +1813,15 @@ PlasmoidItem {
                             Layout.preferredWidth: 72 * root.uiScale
                             Layout.preferredHeight: 72 * root.uiScale
                             onClicked: {
-                                root.clickFeedback();
                                 var np = root.nowPlaying;
                                 np.status = np.status === "Playing"
                                     ? "Paused" : "Playing";
+                                root.optimisticUntil = Date.now() + 1500;
                                 root.nowPlaying = np;
                                 seekExecutable.connectSource(
                                     "playerctl -p " + np.player
                                     + " play-pause # " + Date.now());
+                                root.clickFeedback();
                             }
                         }
                         PlasmaComponents.ToolButton {
@@ -1650,9 +1829,11 @@ PlasmoidItem {
                             flat: true
                             Layout.preferredWidth: 64 * root.uiScale
                             Layout.preferredHeight: 64 * root.uiScale
-                            onClicked: { root.clickFeedback(); seekExecutable.connectSource(
+                            onClicked: { seekExecutable.connectSource(
                                 "playerctl -p " + root.nowPlaying.player
-                                + " next # " + Date.now()); }
+                                + " next # " + Date.now());
+                                quickPollTimer.restart();
+                                root.clickFeedback(); }
                         }
                     }
                 }
@@ -1670,28 +1851,27 @@ PlasmoidItem {
                         color: Qt.rgba(1, 1, 1, 0.35)
                     }
                     Repeater {
-                        model: root.lyricLines
+                        model: root.lyricWindow
                         delegate: PlasmaComponents.Label {
                             property int cur: root.curLyric
-                            visible: cur < 0 || (index >= cur - 2
-                                                 && index <= cur + 4)
+                            property bool isCur: modelData.abs === cur
                             text: modelData.text
                             wrapMode: Text.WordWrap
                             Layout.fillWidth: true
                             font.family: "Inter, Noto Sans CJK TC, sans-serif"
-                            font.weight: index === cur
+                            font.weight: isCur
                                 ? Font.DemiBold : Font.Normal
-                            font.pixelSize: (index === cur ? 18 : 15) * root.uiScale
-                            color: index === cur
+                            font.pixelSize: (isCur ? 18 : 15) * root.uiScale
+                            color: isCur
                                 ? "#ffffff" : Qt.rgba(1, 1, 1, 0.55)
-                            opacity: index === cur ? 1
-                                : Math.max(0.6, 1 - Math.abs(index - cur) * 0.12)
-                            layer.enabled: index === cur
+                            opacity: isCur ? 1
+                                : Math.max(0.6, 1 - Math.abs(modelData.abs - cur) * 0.12)
+                            layer.enabled: isCur
                             layer.effect: DropShadow {
                                 radius: 14
                                 samples: 29
                                 color: Qt.rgba(1, 1, 1,
-                                    index === cur
+                                    isCur
                                         ? 0.9 * root.materialIntensity : 0)
                                 horizontalOffset: 0
                                 verticalOffset: 0
@@ -1709,14 +1889,15 @@ PlasmoidItem {
                                 preventStealing: true
                                 cursorShape: Qt.PointingHandCursor
                                 onClicked: {
-                                    root.clickFeedback();
                                     root.localPosition = modelData.time;
+                                    root.seekSuppressUntil = Date.now() + 1500;
                                     seekExecutable.connectSource(
                                         "playerctl -p "
                                         + root.nowPlaying.player
                                         + " position "
                                         + modelData.time.toFixed(2)
                                         + " # " + Date.now());
+                                    root.clickFeedback();
                                 }
                             }
                         }

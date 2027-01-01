@@ -16,8 +16,8 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::time::{SystemTime, UNIX_EPOCH};
 
-const VERSION: &str = "0.33.10";
-const CACHE_VERSION: u64 = 2;
+const VERSION: &str = "0.33.11";
+const CACHE_VERSION: u64 = 4;
 const PERIODS: [&str; 3] = ["today", "7d", "30d"];
 const PERIOD_LIMITS: [i64; 3] = [0, 6, 29];
 
@@ -29,10 +29,91 @@ fn now_epoch() -> i64 {
         .unwrap_or(0)
 }
 
+/// UTC offset from the system zoneinfo file (TZif), so a poll does not
+/// spawn `date`. Falls back to `date +%z` on any parse failure; a TZ env
+/// override also takes the fallback so its semantics stay exact.
+fn tzif_offset() -> Option<i64> {
+    if std::env::var_os("TZ").is_some() {
+        return None;
+    }
+    let data = std::fs::read("/etc/localtime").ok()?;
+    let be32 = |b: &[u8]| -> Option<i64> {
+        Some(i32::from_be_bytes(b.get(..4)?.try_into().ok()?) as i64)
+    };
+    let be64 = |b: &[u8]| -> Option<i64> {
+        Some(i64::from_be_bytes(b.get(..8)?.try_into().ok()?))
+    };
+    // Header counts: isutcnt, isstdcnt, leapcnt, timecnt, typecnt, charcnt.
+    let counts = |h: &[u8]| -> Option<[usize; 6]> {
+        let mut c = [0usize; 6];
+        for i in 0..6 {
+            c[i] = be32(h.get(20 + i * 4..)?)? as usize;
+        }
+        Some(c)
+    };
+    if data.get(..4)? != b"TZif" {
+        return None;
+    }
+    let version = *data.get(4)?;
+    let mut off = 44usize;
+    let mut c = counts(&data)?;
+    if version >= b'2' {
+        // Skip the v1 block, then read the v2 header + 64-bit transitions.
+        off += c[3] * 5 + c[4] * 6 + c[5] + c[2] * 8 + c[1] + c[0];
+        if data.get(off..off + 4)? != b"TZif" {
+            return None;
+        }
+        c = counts(data.get(off..)?)?;
+        off += 44;
+        let now = now_epoch();
+        let mut chosen: Option<usize> = None;
+        for i in 0..c[3] {
+            let t = be64(data.get(off + i * 8..)?)?;
+            if t <= now {
+                chosen = Some(*data.get(off + c[3] * 8 + i)? as usize);
+            } else {
+                break;
+            }
+        }
+        let types = off + c[3] * 9;
+        // Before the first transition, TZif readers use the first
+        // non-DST type (or type 0); mirror that.
+        let idx = match chosen {
+            Some(i) => i,
+            None => (0..c[4])
+                .find(|&i| data.get(types + i * 6 + 4) == Some(&0))
+                .unwrap_or(0),
+        };
+        return be32(data.get(types + idx * 6..)?);
+    }
+    // v1-only file: 32-bit transitions.
+    let now = now_epoch();
+    let mut chosen: Option<usize> = None;
+    for i in 0..c[3] {
+        let t = be32(data.get(off + i * 4..)?)?;
+        if t <= now {
+            chosen = Some(*data.get(off + c[3] * 4 + i)? as usize);
+        } else {
+            break;
+        }
+    }
+    let types = off + c[3] * 5;
+    let idx = match chosen {
+        Some(i) => i,
+        None => (0..c[4])
+            .find(|&i| data.get(types + i * 6 + 4) == Some(&0))
+            .unwrap_or(0),
+    };
+    be32(data.get(types + idx * 6..)?)
+}
+
 fn local_offset() -> i64 {
     use std::sync::OnceLock;
     static OFFSET: OnceLock<i64> = OnceLock::new();
     *OFFSET.get_or_init(|| {
+        if let Some(offset) = tzif_offset() {
+            return offset;
+        }
         if let Ok(out) = Command::new("date").arg("+%z").output() {
             let text = String::from_utf8_lossy(&out.stdout);
             let text = text.trim();
@@ -68,6 +149,12 @@ fn days_from_civil(y: i64, m: u32, d: u32) -> i64 {
     let doy = (153 * mp + 2) / 5 + d as i64 - 1;
     let doe = yoe * 365 + yoe / 4 - yoe / 100 + doy;
     era * 146_097 + doe - 719_468
+}
+
+fn today_days() -> i64 {
+    use std::sync::OnceLock;
+    static TODAY: OnceLock<i64> = OnceLock::new();
+    *TODAY.get_or_init(|| local_days(now_epoch()))
 }
 
 fn local_days(epoch: i64) -> i64 {
@@ -351,6 +438,8 @@ impl Provider {
             return;
         }
         if !self.breakdowns[kind].contains_key(key) {
+            // (contains+insert only on first sight of a key; the common
+            // path below is one get_mut.)
             self.breakdowns[kind].insert(key.to_string(), Entry {
                 key: key.to_string(),
                 label: if label.is_empty() { key.to_string() } else { label.to_string() },
@@ -380,9 +469,8 @@ impl Provider {
 
     fn add(&mut self, when: Option<i64>, usage: &Usage, model: &str,
            place: &str, session: &str, session_label: &str) {
-        let now = now_epoch();
-        let when = when.unwrap_or(now);
-        let age = (local_days(now) - local_days(when)).max(0);
+        let when = when.unwrap_or_else(now_epoch);
+        let age = (today_days() - local_days(when)).max(0);
         if age > 29 {
             return;
         }
@@ -458,10 +546,7 @@ fn aggregate_events(result: Value) -> Value {
     let Some(Value::Array(events)) = obj.remove("events") else {
         return Value::Object(obj);
     };
-    if events.len() <= 1 {
-        obj.insert("events".into(), Value::Array(events));
-        return Value::Object(obj);
-    }
+
     let mut order: Vec<(i64, String, String, String, String)> = Vec::new();
     let mut merged: HashMap<(i64, String, String, String, String), (Option<i64>, Usage)> =
         HashMap::new();
@@ -488,14 +573,37 @@ fn aggregate_events(result: Value) -> Value {
             }
         }
     }
-    let events: Vec<Value> = order
-        .into_iter()
-        .map(|key| {
-            let (ts, usage) = &merged[&key];
-            make_event(*ts, usage, &key.1, &key.2, &key.3, &key.4)
-        })
-        .collect();
-    obj.insert("events".into(), Value::Array(events));
+    // Compact cache encoding: [ts, input, cached, output, reasoning,
+    // total, requests, cost, model, place, session, label] with the
+    // four strings interned per file. Object events repeated every key
+    // name and string per event; the cache file is re-parsed on every
+    // poll, so its size is the poll latency.
+    let mut strings: Vec<Value> = Vec::new();
+    let mut string_ids: HashMap<String, usize> = HashMap::new();
+    let mut intern = |text: &str, strings: &mut Vec<Value>| -> usize {
+        if let Some(id) = string_ids.get(text) {
+            return *id;
+        }
+        let id = strings.len();
+        string_ids.insert(text.to_string(), id);
+        strings.push(json!(text));
+        id
+    };
+    let mut events: Vec<Value> = Vec::with_capacity(order.len());
+    for key in order {
+        let (ts, usage) = &merged[&key];
+        let model = intern(&key.1, &mut strings);
+        let place = intern(&key.2, &mut strings);
+        let session = intern(&key.3, &mut strings);
+        let label = intern(&key.4, &mut strings);
+        events.push(json!([
+            ts, usage.input, usage.cached, usage.output, usage.reasoning,
+            usage.total, usage.requests, usage.cost_usd,
+            model, place, session, label
+        ]));
+    }
+    obj.insert("events2".into(), Value::Array(events));
+    obj.insert("strings".into(), Value::Array(strings));
     Value::Object(obj)
 }
 
@@ -635,7 +743,35 @@ fn make_event(when: Option<i64>, usage: &Usage, model: &str, place: &str,
 }
 
 fn replay(provider: &mut Provider, result: &Value) {
-    if let Some(events) = result.get("events").and_then(|v| v.as_array()) {
+    if let Some(events) = result.get("events2").and_then(|v| v.as_array()) {
+        let strings = result.get("strings").and_then(|v| v.as_array());
+        let text = |idx: Option<&Value>| -> &str {
+            idx.and_then(|v| v.as_u64())
+                .and_then(|i| strings.and_then(|list| list.get(i as usize)))
+                .and_then(|v| v.as_str())
+                .unwrap_or("")
+        };
+        for item in events {
+            let Some(row) = item.as_array() else { continue };
+            let usage = Usage {
+                input: num(row.get(1)),
+                cached: num(row.get(2)),
+                output: num(row.get(3)),
+                reasoning: num(row.get(4)),
+                total: num(row.get(5)),
+                requests: num(row.get(6)),
+                cost_usd: row.get(7).and_then(|v| v.as_f64()).unwrap_or(0.0),
+            };
+            provider.add(
+                row.first().and_then(|v| v.as_i64()),
+                &usage,
+                text(row.get(8)),
+                text(row.get(9)),
+                text(row.get(10)),
+                text(row.get(11)),
+            );
+        }
+    } else if let Some(events) = result.get("events").and_then(|v| v.as_array()) {
         for item in events {
             let usage = Usage::from_json(item.get("usage").unwrap_or(&Value::Null));
             provider.add(
@@ -670,6 +806,9 @@ fn usage_from_codex(raw: &Value) -> Usage {
 fn parse_codex_file(path: &Path) -> Value {
     let mut records: Vec<Value> = Vec::new();
     let mut snapshots: Vec<(Option<i64>, String, String, String, Value)> = Vec::new();
+    // Only the newest snapshot is ever used; storing every token_count
+    // rate_limits blob made the on-disk cache (re-parsed every poll)
+    // several times larger than the usage events themselves.
     let mut rate_limits: Vec<Value> = Vec::new();
     let mut plan = String::new();
     let mut model = String::new();
@@ -747,6 +886,7 @@ fn parse_codex_file(path: &Path) -> Value {
                             if !p.is_empty() {
                                 plan = p;
                             }
+                            rate_limits.clear();
                             rate_limits.push(json!({"ts": when, "limits": limits}));
                         }
                     }
@@ -801,7 +941,7 @@ fn parse_codex_file(path: &Path) -> Value {
     json!({"events": events, "rate_limits": rate_limits, "plan": plan})
 }
 
-fn collect_codex(cache: &mut FileCache, keep: &mut HashSet<String>, refresh: bool, use_api: bool) -> Provider {
+fn collect_codex(cache: &mut FileCache, keep: &mut HashSet<String>) -> Provider {
     let mut provider = Provider::new("codex", "Codex", "本機 Codex CLI 紀錄");
     let codex_home = std::env::var("CODEX_HOME")
         .map(PathBuf::from)
@@ -864,10 +1004,6 @@ fn collect_codex(cache: &mut FileCache, keep: &mut HashSet<String>, refresh: boo
                 provider.plan = str_field(limits, "plan_type");
             }
         }
-    }
-    if use_api {
-        apply_gpt_quota(&mut provider, refresh);
-        notify_quota_refill(&provider);
     }
     if provider.status != "ok" {
         provider.note = "近 30 天沒有 Codex CLI session 紀錄".into();
@@ -1384,7 +1520,7 @@ fn collect_opencode(cache: &mut FileCache, keep: &mut HashSet<String>) -> Provid
 // ------------------------------------------------------- remote APIs ------
 fn curl_json(url: &str, headers: &[String]) -> Result<Value, String> {
     // Headers (with keys) go through stdin config, never argv.
-    let mut config = format!("url = \"{}\"\nsilent\nmax-time = 8\n", url.replace('"', ""));
+    let mut config = format!("url = \"{}\"\nsilent\nconnect-timeout = 3\nmax-time = 6\n", url.replace('"', ""));
     for header in headers {
         config.push_str(&format!(
             "header = \"{}\"\n",
@@ -1679,38 +1815,79 @@ fn collect(refresh: bool, use_api: bool, use_cache: bool, include_local: bool) -
     let mut cache = FileCache::new(use_cache);
     let mut keep: HashSet<String> = HashSet::new();
     let mut providers = vec![
-        collect_codex(&mut cache, &mut keep, refresh, use_api),
+        collect_codex(&mut cache, &mut keep),
         collect_gemini(&mut cache, &mut keep, &config),
         collect_claude(&mut cache, &mut keep),
         collect_opencode(&mut cache, &mut keep),
     ];
-    if use_api {
-        for provider in providers.iter_mut() {
-            match provider.id.as_str() {
-                "claude-code" => apply_claude_quota(provider, refresh),
-                "gemini" => apply_gemini_quota(provider, refresh),
-                _ => {}
+    cache.save(&keep);
+    // Network phase in parallel: opening the panel used to wait for up
+    // to nine sequential HTTPS calls (GPT/Claude/Gemini quota, OpenAI,
+    // Anthropic, OpenRouter, DeepSeek) plus nvidia-smi/Ollama probes.
+    // Each writes only its own cache/credential file, so threads are
+    // independent; wall time is now the slowest single call.
+    let (local, extra) = std::thread::scope(|scope| {
+        let local_handle = if include_local {
+            Some(scope.spawn(local_status))
+        } else {
+            None
+        };
+        if use_api {
+            let cfg = &config;
+            let openai = scope.spawn(move || collect_openai_api(cfg, refresh));
+            let anthropic =
+                scope.spawn(move || collect_anthropic_api(cfg, refresh));
+            let openrouter = scope.spawn(move || {
+                key_provider_quota(
+                    cfg, refresh, "openrouter", "OpenRouter",
+                    "openrouter_api_key", "OPENROUTER_API_KEY",
+                    "https://openrouter.ai/api/v1/auth/key",
+                )
+            });
+            let deepseek = scope.spawn(move || {
+                key_provider_quota(
+                    cfg, refresh, "deepseek", "DeepSeek",
+                    "deepseek_api_key", "DEEPSEEK_API_KEY",
+                    "https://api.deepseek.com/user/balance",
+                )
+            });
+            let mut quota_handles = Vec::new();
+            for provider in providers.iter_mut() {
+                match provider.id.as_str() {
+                    "codex" => quota_handles.push(scope.spawn(move || {
+                        apply_gpt_quota(provider, refresh);
+                    })),
+                    "claude-code" => quota_handles.push(scope.spawn(move || {
+                        apply_claude_quota(provider, refresh);
+                    })),
+                    "gemini" => quota_handles.push(scope.spawn(move || {
+                        apply_gemini_quota(provider, refresh);
+                    })),
+                    _ => {}
+                }
             }
+            for handle in quota_handles {
+                let _ = handle.join();
+            }
+            let extra = [
+                openai.join().ok(),
+                anthropic.join().ok(),
+                openrouter.join().ok().flatten(),
+                deepseek.join().ok().flatten(),
+            ];
+            (local_handle.and_then(|h| h.join().ok()), extra)
+        } else {
+            (local_handle.and_then(|h| h.join().ok()), [None, None, None, None])
+        }
+    });
+    for provider in extra.into_iter().flatten() {
+        providers.push(provider);
+    }
+    if use_api {
+        for provider in &providers {
             notify_quota_refill(provider);
         }
-        providers.push(collect_openai_api(&config, refresh));
-        providers.push(collect_anthropic_api(&config, refresh));
-        if let Some(p) = key_provider_quota(
-            &config, refresh, "openrouter", "OpenRouter",
-            "openrouter_api_key", "OPENROUTER_API_KEY",
-            "https://openrouter.ai/api/v1/auth/key",
-        ) {
-            providers.push(p);
-        }
-        if let Some(p) = key_provider_quota(
-            &config, refresh, "deepseek", "DeepSeek",
-            "deepseek_api_key", "DEEPSEEK_API_KEY",
-            "https://api.deepseek.com/user/balance",
-        ) {
-            providers.push(p);
-        }
     }
-    cache.save(&keep);
     let mut totals: [Bucket; 3] = Default::default();
     for provider in &providers {
         for i in 0..3 {
@@ -1726,7 +1903,7 @@ fn collect(refresh: bool, use_api: bool, use_cache: bool, include_local: bool) -
         "top_models": global_ranking(&providers, 0, grand),
         "top_places": global_ranking(&providers, 1, grand),
         "top_sessions": global_ranking(&providers, 2, grand),
-        "local": if include_local { local_status() } else { Value::Null },
+        "local": local.unwrap_or(Value::Null),
         "needs_setup": !std::path::Path::new(&format!(
             "{}/.config/tokensteve/config.json",
             std::env::var("HOME").unwrap_or_default())).exists(),
@@ -2557,7 +2734,7 @@ fn curl_json_post(url: &str, headers: &[String], body: &str) -> Result<Value, St
     // Reuse curl_json config plumbing via a data field in headers is not
     // possible; do a dedicated call with body on stdin config + data.
     let mut config = format!(
-        "url = \"{}\"\nsilent\nmax-time = 8\ndata = \"{}\"\n",
+        "url = \"{}\"\nsilent\nconnect-timeout = 3\nmax-time = 6\ndata = \"{}\"\n",
         url.replace('"', ""),
         body.replace('\\', "\\\\").replace('"', "\\\"")
     );
@@ -2990,7 +3167,9 @@ fn local_status() -> Value {
             }
         }
     }
-    // GPU via nvidia-smi
+    // GPU (nvidia-smi) and Ollama probes run in parallel below.
+    let (gpu, models) = std::thread::scope(|scope| {
+        let gpu_handle = scope.spawn(|| {
     let mut gpu = json!(null);
     if let Ok(out) = std::process::Command::new("nvidia-smi")
         .args(["--query-gpu=name,memory.used,memory.total,utilization.gpu",
@@ -3010,14 +3189,46 @@ fn local_status() -> Value {
             }
         }
     }
-    // Ollama running models
+    gpu
+        });
+        let models_handle = scope.spawn(|| {
     let mut models = Vec::new();
-    if let Ok(out) = std::process::Command::new("curl")
-        .args(["-s", "--connect-timeout", "0.3", "-m", "1",
-               "http://127.0.0.1:11434/api/ps"])
-        .output()
-    {
-        if let Ok(v) = serde_json::from_slice::<Value>(&out.stdout) {
+    // Raw loopback HTTP instead of spawning curl every expanded poll.
+    let ollama_body = (|| -> Option<String> {
+        use std::net::TcpStream;
+        let addr = "127.0.0.1:11434".parse().ok()?;
+        let mut stream = TcpStream::connect_timeout(
+            &addr, std::time::Duration::from_millis(300)).ok()?;
+        let _ = stream.set_read_timeout(
+            Some(std::time::Duration::from_millis(700)));
+        stream.write_all(
+            b"GET /api/ps HTTP/1.1\r\nHost: 127.0.0.1\r\nConnection: close\r\n\r\n",
+        ).ok()?;
+        let mut raw = String::new();
+        stream.read_to_string(&mut raw).ok()?;
+        let (head, body) = raw.split_once("\r\n\r\n")?;
+        if !head.contains(" 200") {
+            return None;
+        }
+        if head.to_ascii_lowercase().contains("transfer-encoding: chunked") {
+            let mut out = String::new();
+            let mut rest = body;
+            loop {
+                let (size_line, tail) = rest.split_once("\r\n")?;
+                let size = usize::from_str_radix(size_line.trim(), 16).ok()?;
+                if size == 0 {
+                    break;
+                }
+                out.push_str(tail.get(..size)?);
+                rest = tail.get(size + 2..)?;
+            }
+            Some(out)
+        } else {
+            Some(body.to_string())
+        }
+    })();
+    if let Some(body) = ollama_body {
+        if let Ok(v) = serde_json::from_str::<Value>(&body) {
             if let Some(list) = v.get("models").and_then(|m| m.as_array()) {
                 for m in list {
                     models.push(json!({
@@ -3029,6 +3240,13 @@ fn local_status() -> Value {
             }
         }
     }
+    models
+        });
+        (
+            gpu_handle.join().unwrap_or_else(|_| json!(null)),
+            models_handle.join().unwrap_or_default(),
+        )
+    });
     json!({
         "ram_total": ram_total,
         "ram_used": ram_total.saturating_sub(ram_avail),

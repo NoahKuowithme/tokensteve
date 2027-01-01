@@ -13,7 +13,7 @@ Plasma panel 本體依 KDE 規範是 QML plasmoid 殼，介面遵循 Apple HIG �
 ## 安裝
 
 ```bash
-sudo apt install ./tokensteve_0.33.10_amd64.deb
+sudo apt install ./tokensteve_0.33.11_amd64.deb
 ```
 
 裝完後：右鍵 panel →「新增 Widget」→ 搜尋「TokenSteve」→ 拖到 panel。
@@ -74,6 +74,8 @@ tokensteve --refresh  # 忽略 API 快取
 - Codex 的累計快照用差值歸屬到日期，不會把累計值重複加總；
   新版 `token_usage_record` 以 response_id 去重。Claude Code 以
   message id + requestId 去重（串流重複行只算一次）。
+- 額度／API 查詢與 GPU／Ollama 探測平行執行；展開 panel 沿用額度快取
+  （20 秒 TTL）不強制重查全部 provider，內容未變的 report 不重建 widget。
 - 專案排行以工作目錄合併：同一個 repo 用 Codex、Claude、OpenCode 跑，
   會合併成同一列並標出參與的來源。
 

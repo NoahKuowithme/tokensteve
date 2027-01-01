@@ -16,7 +16,7 @@ follows Apple HIG hard thresholds and the Tokamak material split
 ## Install
 
 ```bash
-sudo apt install ./tokensteve_0.33.10_amd64.deb
+sudo apt install ./tokensteve_0.33.11_amd64.deb
 ```
 
 After installing: right-click the panel → "Add Widgets" → search for
@@ -88,6 +88,9 @@ tokensteve --refresh  # ignore the API cache
   `token_usage_record` is deduplicated by response_id. Claude Code is
   deduplicated by message id + requestId (streaming duplicate lines
   count once).
+- Quota/API queries and the GPU/Ollama probes run in parallel; opening
+  the panel reuses the quota cache (20 s TTL) instead of force-refreshing
+  every provider, and unchanged reports do not rebuild the widget.
 - Project rankings merge by working directory: the same repo run under
   Codex, Claude, and OpenCode becomes one row listing the sources that
   contributed.

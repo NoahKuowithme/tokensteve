@@ -1,6 +1,6 @@
 {
-  "version": "0.33.10",
-  "deb_url": "https://api.github.com/repos/NoahKuowithme/tokensteve/contents/dist/tokensteve_0.33.10_amd64.deb.b64",
-  "sha256": "54c241372207bfca69ce6a944115728c97dded6c7f70ea84c38064aab10234ad",
-  "notes": "更新至 0.33.10：效能優化（事件聚合快取、OpenCode DB 快取、收合時不探測 GPU/Ollama、合併音樂/toast 輪詢、封面歌詞 LRU 上限）"
+  "version": "0.33.11",
+  "deb_url": "https://api.github.com/repos/NoahKuowithme/tokensteve/contents/dist/tokensteve_0.33.11_amd64.deb.b64",
+  "sha256": "3f50ce84c8c55390d047840a5ebcb78264405bb3079fa441aab4121ce52c3fe3",
+  "notes": "更新至 0.33.11：極致優化（展開面板不再強制重查全部 API、額度/API/GPU 平行查詢、快取精簡、report 去重不重建、歌詞視窗化、音樂輪詢加速與 seek 不回跳）"
 }
