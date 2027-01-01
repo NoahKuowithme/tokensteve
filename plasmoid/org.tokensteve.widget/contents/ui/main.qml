@@ -174,8 +174,12 @@ PlasmoidItem {
         }
         root.lyricLines = [];
         root.rebuildLyricWindow();
-        var artist = root.nowPlaying.artist;
-        var title = root.nowPlaying.title.replace(/\s*[\(\[].*$/, "");
+        var artist = root.nowPlaying.artist.split(/\s*(?:,|&|\/|feat\.?|ft\.?|with)\s*/i)[0].trim();
+        var title = root.nowPlaying.title
+            .replace(/\s*[\(\[【].*$/, "")
+            .replace(/\s+-\s+.*$/, "")
+            .replace(/\s+(?:feat\.?|ft\.?|with)\s+.*$/i, "")
+            .trim();
         var xhr = new XMLHttpRequest();
         var url = "https://lrclib.net/api/get?artist_name="
             + encodeURIComponent(artist)
@@ -226,23 +230,34 @@ PlasmoidItem {
             if (xhr.status === 200) {
                 try {
                     var results = JSON.parse(xhr.responseText);
+                    var tl = title.toLowerCase(), al = artist.toLowerCase();
+                    var best = null, bestScore = -1;
                     for (var i = 0; i < results.length; i++) {
-                        if (results[i].syncedLyrics) {
-                            root.applyLyrics(key, results[i].syncedLyrics);
-                            return;
-                        }
+                        var r = results[i];
+                        if (!r.syncedLyrics && !r.plainLyrics) continue;
+                        var rt = (r.trackName || "").toLowerCase();
+                        var ra = (r.artistName || "").toLowerCase();
+                        var score = (r.syncedLyrics ? 4 : 0)
+                            + (rt === tl ? 4 : (rt.indexOf(tl) >= 0 || tl.indexOf(rt) >= 0 ? 2 : 0))
+                            + (ra === al ? 2 : (ra.indexOf(al) >= 0 || al.indexOf(ra) >= 0 ? 1 : 0));
+                        if (score > bestScore) { bestScore = score; best = r; }
                     }
-                    if (results.length && results[0].plainLyrics) {
-                        root.applyLyrics(key, results[0].plainLyrics);
+                    if (best && bestScore >= 4) {
+                        root.applyLyrics(key, best.syncedLyrics || best.plainLyrics);
                         return;
                     }
                 } catch (e) {}
+                root.applyLyrics(key, "");
+                return;
             }
+            // Transient failure (network/5xx): do not negative-cache,
+            // clear the key so the next poll retries instead of
+            // showing "找不到歌詞" for the rest of the session.
+            if (xhr.status !== 404) { root.lyricTrack = ""; return; }
             root.applyLyrics(key, "");
         };
-        xhr.open("GET", "https://lrclib.net/api/search?artist_name="
-                 + encodeURIComponent(artist)
-                 + "&track_name=" + encodeURIComponent(title));
+        xhr.open("GET", "https://lrclib.net/api/search?q="
+                 + encodeURIComponent(artist + " " + title));
         xhr.send();
     }
 
@@ -1675,6 +1690,82 @@ PlasmoidItem {
                     Layout.preferredWidth: (flick.width - 56) * 0.56
                     Layout.alignment: Qt.AlignTop
                     spacing: 16
+                    RowLayout {
+                        spacing: 6
+                        Repeater {
+                            model: [{k:"spotify",t:"Spotify"},{k:"local",t:"本地"},{k:"all",t:"全部"}]
+                            delegate: PlasmaComponents.Button {
+                                text: modelData.t
+                                checkable: true
+                                checked: root.searchSource === modelData.k
+                                onClicked: { root.searchSource = modelData.k; root.runMusicSearch(musicSearchField.text); }
+                            }
+                        }
+                        PlasmaComponents.Button {
+                            text: i18n("搜尋")
+                            onClicked: root.runMusicSearch(musicSearchField.text)
+                        }
+                    }
+                    PlasmaComponents.TextField {
+                        id: musicSearchField
+                        Layout.fillWidth: true
+                        placeholderText: i18n("搜尋音樂（Spotify / 本地）")
+                        onTextChanged: searchDebounce.restart()
+                        onAccepted: root.runMusicSearch(text)
+                        Timer {
+                            id: searchDebounce
+                            interval: 450
+                            onTriggered: root.runMusicSearch(musicSearchField.text)
+                        }
+                    }
+                    PlasmaComponents.Label {
+                        visible: root.searchBusy || root.searchError.length > 0
+                        text: root.searchBusy ? i18n("搜尋中…") : root.searchError
+                        color: Qt.rgba(1, 1, 1, 0.5)
+                        font.pixelSize: 11 * root.uiScale
+                        Layout.fillWidth: true
+                        elide: Text.ElideRight
+                    }
+                    Repeater {
+                        model: root.searchResults
+                        delegate: Rectangle {
+                            Layout.fillWidth: true
+                            height: 40 * root.uiScale
+                            radius: 8
+                            color: resultMouse.containsMouse
+                                ? Qt.rgba(1, 1, 1, 0.12) : "transparent"
+                            ColumnLayout {
+                                anchors.fill: parent
+                                anchors.leftMargin: 8
+                                spacing: 0
+                                PlasmaComponents.Label {
+                                    text: (modelData.source === "spotify" ? "▶ " : "♪ ")
+                                        + modelData.title
+                                    color: "#ffffff"
+                                    font.pixelSize: 13 * root.uiScale
+                                    elide: Text.ElideRight
+                                    Layout.fillWidth: true
+                                }
+                                PlasmaComponents.Label {
+                                    text: modelData.artist
+                                        + (modelData.duration_ms > 0
+                                            ? "  " + root.fmtTime(modelData.duration_ms / 1000)
+                                            : "  本地")
+                                    color: Qt.rgba(1, 1, 1, 0.5)
+                                    font.pixelSize: 11 * root.uiScale
+                                    elide: Text.ElideRight
+                                    Layout.fillWidth: true
+                                }
+                            }
+                            MouseArea {
+                                id: resultMouse
+                                anchors.fill: parent
+                                hoverEnabled: true
+                                cursorShape: Qt.PointingHandCursor
+                                onClicked: root.playSearchResult(modelData.uri)
+                            }
+                        }
+                    }
                     PlasmaComponents.Label {
                         visible: !root.nowPlaying
                         text: i18n("沒有偵測到播放中的音樂（Spotify 或其他 MPRIS 播放器）")
@@ -1864,82 +1955,6 @@ PlasmoidItem {
                                 + " next # " + Date.now());
                                 quickPollTimer.restart();
                                 root.clickFeedback(); }
-                        }
-                    }
-                    RowLayout {
-                        spacing: 6
-                        Repeater {
-                            model: [{k:"spotify",t:"Spotify"},{k:"local",t:"本地"},{k:"all",t:"全部"}]
-                            delegate: PlasmaComponents.Button {
-                                text: modelData.t
-                                checkable: true
-                                checked: root.searchSource === modelData.k
-                                onClicked: { root.searchSource = modelData.k; root.runMusicSearch(musicSearchField.text); }
-                            }
-                        }
-                        PlasmaComponents.Button {
-                            text: i18n("搜尋")
-                            onClicked: root.runMusicSearch(musicSearchField.text)
-                        }
-                    }
-                    PlasmaComponents.TextField {
-                        id: musicSearchField
-                        Layout.fillWidth: true
-                        placeholderText: i18n("搜尋音樂（Spotify / 本地）")
-                        onTextChanged: searchDebounce.restart()
-                        onAccepted: root.runMusicSearch(text)
-                        Timer {
-                            id: searchDebounce
-                            interval: 450
-                            onTriggered: root.runMusicSearch(musicSearchField.text)
-                        }
-                    }
-                    PlasmaComponents.Label {
-                        visible: root.searchBusy || root.searchError.length > 0
-                        text: root.searchBusy ? i18n("搜尋中…") : root.searchError
-                        color: Qt.rgba(1, 1, 1, 0.5)
-                        font.pixelSize: 11 * root.uiScale
-                        Layout.fillWidth: true
-                        elide: Text.ElideRight
-                    }
-                    Repeater {
-                        model: root.searchResults
-                        delegate: Rectangle {
-                            Layout.fillWidth: true
-                            height: 40 * root.uiScale
-                            radius: 8
-                            color: resultMouse.containsMouse
-                                ? Qt.rgba(1, 1, 1, 0.12) : "transparent"
-                            ColumnLayout {
-                                anchors.fill: parent
-                                anchors.leftMargin: 8
-                                spacing: 0
-                                PlasmaComponents.Label {
-                                    text: (modelData.source === "spotify" ? "▶ " : "♪ ")
-                                        + modelData.title
-                                    color: "#ffffff"
-                                    font.pixelSize: 13 * root.uiScale
-                                    elide: Text.ElideRight
-                                    Layout.fillWidth: true
-                                }
-                                PlasmaComponents.Label {
-                                    text: modelData.artist
-                                        + (modelData.duration_ms > 0
-                                            ? "  " + root.fmtTime(modelData.duration_ms / 1000)
-                                            : "  本地")
-                                    color: Qt.rgba(1, 1, 1, 0.5)
-                                    font.pixelSize: 11 * root.uiScale
-                                    elide: Text.ElideRight
-                                    Layout.fillWidth: true
-                                }
-                            }
-                            MouseArea {
-                                id: resultMouse
-                                anchors.fill: parent
-                                hoverEnabled: true
-                                cursorShape: Qt.PointingHandCursor
-                                onClicked: root.playSearchResult(modelData.uri)
-                            }
                         }
                     }
                 }

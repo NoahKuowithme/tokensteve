@@ -16,7 +16,7 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::time::{SystemTime, UNIX_EPOCH};
 
-const VERSION: &str = "0.33.13";
+const VERSION: &str = "0.33.14";
 const CACHE_VERSION: u64 = 4;
 const PERIODS: [&str; 3] = ["today", "7d", "30d"];
 const PERIOD_LIMITS: [i64; 3] = [0, 6, 29];
@@ -2173,8 +2173,37 @@ fn music_search(q:&str,source:&str)->Value{
  let local=if source=="spotify"{Vec::new()}else{local_search(q)};
  json!({"query":q,"source":source,"spotify":spotify,"local":local,"error":error})
 }
+// Spotify's MPRIS OpenUri raises its window (steals focus). User wants
+// background playback: a detached helper polls briefly and, only if the
+// Spotify window became the active window, minimizes it via KWin scripting.
+// If Spotify was already focused by the user before the click it would also
+// be minimized -- acceptable: search-click means "play in background".
+fn minimize_spotify_if_active(){
+ for _ in 0..12{
+  std::thread::sleep(std::time::Duration::from_millis(350));
+  let js="const ws=workspace.windowList?workspace.windowList():workspace.clientList();for(const w of ws){const c=(w.resourceClass||'').toLowerCase();const n=(w.resourceName||'').toLowerCase();if((c.includes('spotify')||n.includes('spotify'))&&w.active&&!w.minimized){w.minimized=true;}}";
+  let path=std::env::temp_dir().join(format!("tokensteve-min-{}.js",std::process::id()));
+  if std::fs::write(&path,js).is_err(){return}
+  let out=Command::new("busctl").args(["--user","call","org.kde.KWin","/Scripting","org.kde.kwin.Scripting","loadScript","ss",path.to_str().unwrap_or(""),"tokensteve-min"]).output();
+  let _=std::fs::remove_file(&path);
+  if let Ok(o)=out{
+   let s=String::from_utf8_lossy(&o.stdout);
+   if let Some(id)=s.split_whitespace().last(){
+    let obj=format!("/Scripting/Script{id}");
+    let _=Command::new("busctl").args(["--user","call","org.kde.KWin",&obj,"org.kde.kwin.Script","run"]).stdout(Stdio::null()).stderr(Stdio::null()).status();
+    let _=Command::new("busctl").args(["--user","call","org.kde.KWin","/Scripting","org.kde.kwin.Scripting","unloadScript","s","tokensteve-min"]).stdout(Stdio::null()).stderr(Stdio::null()).status();
+   }
+  }
+ }
+}
+fn spawn_minimizer(){
+ if let Ok(exe)=std::env::current_exe(){
+  let _=Command::new(exe).arg("--minimize-spotify-bg").stdout(Stdio::null()).stderr(Stdio::null()).stdin(Stdio::null()).spawn();
+ }
+}
 fn music_play(uri:&str)->i32{
  if uri.starts_with("spotify:track:")&&uri.len()<64&&uri.chars().all(|c|c.is_ascii_alphanumeric()||c==':'){
+  spawn_minimizer();
   let ok=Command::new("busctl").args(["--user","call","org.mpris.MediaPlayer2.spotify","/org/mpris/MediaPlayer2","org.mpris.MediaPlayer2.Player","OpenUri","s",uri]).stdout(Stdio::null()).stderr(Stdio::null()).status().map(|s|s.success()).unwrap_or(false);
   if !ok{let _=Command::new("spotify").args(["--uri",uri]).stdout(Stdio::null()).stderr(Stdio::null()).spawn();}
   return 0;
@@ -2235,6 +2264,10 @@ fn main() {
         let q = args.iter().skip_while(|a| *a != "--music-search").nth(1).cloned().unwrap_or_default();
         let src=args.iter().skip_while(|a| *a != "--source").nth(1).cloned().unwrap_or_else(||"spotify".into());
         println!("{}", music_search(&q,&src));
+        return;
+    }
+    if has("--minimize-spotify-bg") {
+        minimize_spotify_if_active();
         return;
     }
     if has("--music-play") {
