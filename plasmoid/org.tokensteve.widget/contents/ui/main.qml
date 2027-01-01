@@ -89,6 +89,26 @@ PlasmoidItem {
     property string searchError: ""
     property bool searchBusy: false
     property string searchSource: "spotify"
+    property int volumePercent: -1
+    property bool volumeMuted: false
+    property bool volumeBusy: false
+    property real volumeSuppressUntil: 0
+    property real volumeLastPoll: 0
+    function pollVolume() {
+        if (root.volumeBusy) return;
+        root.volumeBusy = true;
+        volumeExecutable.connectSource("/usr/bin/tokensteve --volume # " + Date.now());
+    }
+    function setVolume(pct) {
+        root.volumePercent = pct;
+        root.volumeSuppressUntil = Date.now() + 1500;
+        seekExecutable.connectSource("/usr/bin/tokensteve --volume-set " + pct + " # " + Date.now());
+    }
+    function toggleMute() {
+        root.volumeMuted = !root.volumeMuted;
+        root.volumeSuppressUntil = Date.now() + 1500;
+        seekExecutable.connectSource("/usr/bin/tokensteve --volume-mute # " + Date.now());
+    }
     function runMusicSearch(q) {
         q = q.trim();
         if (q.length < 1) { root.searchResults = []; root.searchError = ""; return; }
@@ -640,6 +660,20 @@ PlasmoidItem {
             } catch (e) { root.searchError = "搜尋失敗：後端無回應（/usr/bin/tokensteve --music-search）"; }
         }
     }
+    Plasma5Support.DataSource {
+        id: volumeExecutable
+        engine: "executable"
+        connectedSources: []
+        onNewData: function(sourceName, data) {
+            volumeExecutable.disconnectSource(sourceName);
+            root.volumeBusy = false;
+            if (Date.now() < root.volumeSuppressUntil) return;
+            try {
+                var d = JSON.parse(data["stdout"] || "{}");
+                if (d.percent >= 0) { root.volumePercent = d.percent; root.volumeMuted = !!d.muted; }
+            } catch (e) {}
+        }
+    }
     function pollMusic() {
         if (root.musicBusy) return;
         root.musicBusy = true;
@@ -716,7 +750,7 @@ PlasmoidItem {
         running: true
         repeat: true
         triggeredOnStart: true
-        onTriggered: root.pollMusic()
+        onTriggered: { root.pollMusic(); if (root.expanded && root.panelMode === 1 && Date.now() - root.volumeLastPoll > 4000) { root.volumeLastPoll = Date.now(); root.pollVolume(); } }
     }
     Timer {
         id: quickPollTimer
@@ -1764,6 +1798,29 @@ PlasmoidItem {
                                 cursorShape: Qt.PointingHandCursor
                                 onClicked: root.playSearchResult(modelData.uri)
                             }
+                        }
+                    }
+                    RowLayout {
+                        Layout.fillWidth: true
+                        spacing: 8
+                        PlasmaComponents.Button {
+                            text: root.volumeMuted ? i18n("取消靜音") : i18n("靜音")
+                            onClicked: root.toggleMute()
+                        }
+                        PlasmaComponents.Slider {
+                            id: volumeSlider
+                            Layout.fillWidth: true
+                            from: 0; to: 100; stepSize: 1
+                            value: root.volumePercent >= 0 ? root.volumePercent : 0
+                            enabled: root.volumePercent >= 0
+                            onMoved: root.setVolume(Math.round(value))
+                        }
+                        PlasmaComponents.Label {
+                            text: root.volumePercent >= 0
+                                ? (root.volumeMuted ? i18n("靜音") : root.volumePercent + "%")
+                                : "--"
+                            color: Qt.rgba(1, 1, 1, 0.7)
+                            font.pixelSize: 12 * root.uiScale
                         }
                     }
                     PlasmaComponents.Label {

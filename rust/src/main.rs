@@ -16,7 +16,7 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::time::{SystemTime, UNIX_EPOCH};
 
-const VERSION: &str = "0.33.14";
+const VERSION: &str = "0.33.15";
 const CACHE_VERSION: u64 = 4;
 const PERIODS: [&str; 3] = ["today", "7d", "30d"];
 const PERIOD_LIMITS: [i64; 3] = [0, 6, 29];
@@ -2217,6 +2217,41 @@ fn music_play(uri:&str)->i32{
  eprintln!("不支援的播放目標");1
 }
 
+// ------------------------------------------------------------- volume ---
+fn run_out(cmd:&str,args:&[&str])->Option<String>{
+ let o=Command::new(cmd).args(args).stderr(Stdio::null()).output().ok()?;
+ if o.status.success(){Some(String::from_utf8_lossy(&o.stdout).into_owned())}else{None}
+}
+fn volume_state()->Value{
+ if let Some(out)=run_out("wpctl",&["get-volume","@DEFAULT_AUDIO_SINK@"]){
+  // "Volume: 0.50" or "Volume: 0.50 [MUTED]"
+  let muted=out.contains("MUTED");
+  if let Some(v)=out.split_whitespace().nth(1).and_then(|x|x.parse::<f64>().ok()){
+   return json!({"percent":(v*100.0).round() as i64,"muted":muted,"backend":"wpctl"});
+  }
+ }
+ if let Some(out)=run_out("pactl",&["get-sink-volume","@DEFAULT_SINK@"]){
+  if let Some(pct)=out.split('/').nth(1).and_then(|x|x.trim().trim_end_matches('%').trim().parse::<i64>().ok()){
+   let muted=run_out("pactl",&["get-sink-mute","@DEFAULT_SINK@"]).map(|m|m.contains("yes")).unwrap_or(false);
+   return json!({"percent":pct,"muted":muted,"backend":"pactl"});
+  }
+ }
+ json!({"percent":-1,"muted":false,"backend":"","error":"wpctl/pactl unavailable"})
+}
+fn volume_set(pct:i64)->Value{
+ let pct=pct.clamp(0,100);
+ let frac=format!("{:.2}",pct as f64/100.0);
+ if run_out("wpctl",&["set-volume","@DEFAULT_AUDIO_SINK@", &frac]).is_some(){return volume_state();}
+ let p=format!("{pct}%");
+ let _=run_out("pactl",&["set-sink-volume","@DEFAULT_SINK@", &p]);
+ volume_state()
+}
+fn volume_mute_toggle()->Value{
+ if run_out("wpctl",&["set-mute","@DEFAULT_AUDIO_SINK@","toggle"]).is_some(){return volume_state();}
+ let _=run_out("pactl",&["set-sink-mute","@DEFAULT_SINK@","toggle"]);
+ volume_state()
+}
+
 fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
     let has = |flag: &str| args.iter().any(|a| a == flag);
@@ -2268,6 +2303,20 @@ fn main() {
     }
     if has("--minimize-spotify-bg") {
         minimize_spotify_if_active();
+        return;
+    }
+    if has("--volume") {
+        println!("{}", volume_state());
+        return;
+    }
+    if has("--volume-set") {
+        let n: i64 = args.iter().skip_while(|a| *a != "--volume-set").nth(1).and_then(|x| x.parse().ok()).unwrap_or(-1);
+        if n < 0 { eprintln!("usage: --volume-set 0..100"); std::process::exit(2); }
+        println!("{}", volume_set(n));
+        return;
+    }
+    if has("--volume-mute") {
+        println!("{}", volume_mute_toggle());
         return;
     }
     if has("--music-play") {

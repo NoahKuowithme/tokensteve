@@ -1,6 +1,6 @@
 {
-  "version": "0.33.14",
+  "version": "0.33.15",
   "deb_url": "https://api.github.com/repos/NoahKuowithme/tokensteve/contents/dist/tokensteve_0.33.11_amd64.deb.b64",
   "sha256": "3f50ce84c8c55390d047840a5ebcb78264405bb3079fa441aab4121ce52c3fe3",
-  "notes": "更新至 0.33.14：音樂搜尋修復：來源切換預設 Spotify、錯誤顯示"
+  "notes": "更新至 0.33.15：音樂區音量控制（滑桿/靜音，wpctl/pactl）"
 }
