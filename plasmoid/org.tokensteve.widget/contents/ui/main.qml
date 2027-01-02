@@ -92,17 +92,38 @@ PlasmoidItem {
     property int volumePercent: -1
     property bool volumeMuted: false
     property bool volumeBusy: false
+    property bool volumeDragging: false
+    property int volumePending: -1
+    property int volumeSent: -1
     property real volumeSuppressUntil: 0
     property real volumeLastPoll: 0
     function pollVolume() {
-        if (root.volumeBusy) return;
+        if (root.volumeBusy || root.volumeDragging) return;
         root.volumeBusy = true;
         volumeExecutable.connectSource("/usr/bin/tokensteve --volume # " + Date.now());
     }
+    // Dragging fires onMoved per step; spawning tokensteve+wpctl for
+    // each one (plus poll write-back fighting the handle) was the
+    // slider lag. Update locally at once, send trailing-throttled.
     function setVolume(pct) {
         root.volumePercent = pct;
+        root.volumePending = pct;
+        root.volumeSuppressUntil = Date.now() + 2000;
+        volumeSendTimer.restart();
+    }
+    function flushVolume() {
+        volumeSendTimer.stop();
+        if (root.volumePending < 0
+                || root.volumePending === root.volumeSent) return;
+        root.volumeSent = root.volumePending;
         root.volumeSuppressUntil = Date.now() + 1500;
-        seekExecutable.connectSource("/usr/bin/tokensteve --volume-set " + pct + " # " + Date.now());
+        seekExecutable.connectSource("/usr/bin/tokensteve --volume-set "
+            + root.volumePending + " # " + Date.now());
+    }
+    Timer {
+        id: volumeSendTimer
+        interval: 130
+        onTriggered: root.flushVolume()
     }
     function toggleMute() {
         root.volumeMuted = !root.volumeMuted;
@@ -438,7 +459,8 @@ PlasmoidItem {
 
     // Frame-cycled Steve (PNG frames, no GIF plugin dependency)
     Timer {
-        interval: root.loading || root.recentChange ? 90 : 260
+        interval: root.loading || root.recentChange ? 120
+            : root.expanded ? 260 : 520
         running: root.animateSteve
             && (root.expanded || !root.nowPlaying || !root.coverUrl)
         repeat: true
@@ -515,23 +537,33 @@ PlasmoidItem {
         return root.fmt(root.report.totals.today.total);
     }
     function updateRankList() {
-        root.rankList = root.report ? (root.rankTab === 0
+        root.assignDerived("rankList", root.report ? (root.rankTab === 0
             ? root.report.top_models
             : root.rankTab === 1
                 ? root.report.top_places
-                : root.report.top_sessions).slice(0, 5) : [];
+                : root.report.top_sessions).slice(0, 5) : []);
+    }
+    property var derivedKeys: ({})
+    function assignDerived(name, value) {
+        // Reassigning a Repeater model rebuilds every delegate.
+        // Token totals change most polls, but quota/rank/model lists
+        // usually do not; only churn the ones that really changed.
+        var key = JSON.stringify(value);
+        if (root.derivedKeys[name] === key) return;
+        root.derivedKeys[name] = key;
+        root[name] = value;
     }
     function updateDerived() {
-        root.quotaList = root.quotaProviders();
-        root.activeList = root.activeProviders();
+        root.assignDerived("quotaList", root.quotaProviders());
+        root.assignDerived("activeList", root.activeProviders());
         root.inactiveNames = root.inactiveProviderNames();
-        root.totalsList = root.report ? [
+        root.assignDerived("totalsList", root.report ? [
             { label: i18n("今天"), value: root.report.totals.today },
             { label: i18n("近 7 天"), value: root.report.totals["7d"] },
             { label: i18n("近 30 天"), value: root.report.totals["30d"] }
-        ] : [];
-        root.topModels6 = root.report
-            ? root.report.top_models.slice(0, 6) : [];
+        ] : []);
+        root.assignDerived("topModels6", root.report
+            ? root.report.top_models.slice(0, 6) : []);
         root.compactPctValue = root.codexProvider
             && root.codexProvider.rate_limits.length > 0
             ? root.codexProvider.rate_limits[0].used_percent : -1;
@@ -667,7 +699,8 @@ PlasmoidItem {
         onNewData: function(sourceName, data) {
             volumeExecutable.disconnectSource(sourceName);
             root.volumeBusy = false;
-            if (Date.now() < root.volumeSuppressUntil) return;
+            if (root.volumeDragging
+                    || Date.now() < root.volumeSuppressUntil) return;
             try {
                 var d = JSON.parse(data["stdout"] || "{}");
                 if (d.percent >= 0) { root.volumePercent = d.percent; root.volumeMuted = !!d.muted; }
@@ -677,8 +710,13 @@ PlasmoidItem {
     function pollMusic() {
         if (root.musicBusy) return;
         root.musicBusy = true;
+        // Collapsed pill needs title/status only: skip the third
+        // playerctl spawn (position) until the panel is open.
+        var tail = root.expanded
+            ? "if [ -n \"$P\" ]; then printf '%s\t%s\n' \"$P\" \"$(playerctl -p \"${P%%\t*}\" position 2>/dev/null)\"; else printf '\\n'; fi;"
+            : "printf '%s\n' \"$P\";";
         musicExecutable.connectSource(
-            "# " + Date.now() + "\nP=$(playerctl -p spotify metadata --format '{{playerName}}\t{{status}}\t{{title}}\t{{artist}}\t{{mpris:artUrl}}\t{{mpris:length}}' 2>/dev/null); [ -z \"$P\" ] && P=$(playerctl metadata --format '{{playerName}}\t{{status}}\t{{title}}\t{{artist}}\t{{mpris:artUrl}}\t{{mpris:length}}' 2>/dev/null); if [ -n \"$P\" ]; then printf '%s\t%s\n' \"$P\" \"$(playerctl -p \"${P%%\t*}\" position 2>/dev/null)\"; else printf '\\n'; fi; IFS= read -r N < ~/.cache/tokensteve/notification.json 2>/dev/null; printf '%s' \"$N\"");
+            "# " + Date.now() + "\nP=$(playerctl -p spotify metadata --format '{{playerName}}\t{{status}}\t{{title}}\t{{artist}}\t{{mpris:artUrl}}\t{{mpris:length}}' 2>/dev/null); [ -z \"$P\" ] && P=$(playerctl metadata --format '{{playerName}}\t{{status}}\t{{title}}\t{{artist}}\t{{mpris:artUrl}}\t{{mpris:length}}' 2>/dev/null); " + tail + " IFS= read -r N < ~/.cache/tokensteve/notification.json 2>/dev/null; printf '%s' \"$N\"");
     }
 
     Plasma5Support.DataSource {
@@ -709,8 +747,9 @@ PlasmoidItem {
             }
             root.musicMiss = 0;
             var parts = stdout.split("\t");
-            if (parts.length >= 7) {
-                var pos = parseFloat(parts[6]) || 0;
+            if (parts.length >= 6) {
+                var pos = parts.length >= 7
+                    ? (parseFloat(parts[6]) || 0) : root.localPosition;
                 var np = root.nowPlaying;
                 var sameTrack = np && np.player === parts[0]
                     && np.title === parts[2] && np.artist === parts[3]
@@ -746,7 +785,8 @@ PlasmoidItem {
         // Music page / collapsed pill: ~1s track-change reaction.
         // Token page: toast/pill hidden, poll lazily.
         interval: root.expanded
-            ? (root.panelMode === 1 ? 800 : 3000) : 1200
+            ? (root.panelMode === 1 ? 800 : 4000)
+            : (root.nowPlaying ? 2000 : 4000)
         running: true
         repeat: true
         triggeredOnStart: true
@@ -784,16 +824,27 @@ PlasmoidItem {
     }
 
     Timer {
-        interval: 120
+        interval: 160
         running: !root.expanded && root.nowPlaying !== null
             && root.nowPlaying.status === "Playing"
         repeat: true
-        onTriggered: root.waveTick += 120
+        onTriggered: root.waveTick += 160
+    }
+    // Quota countdowns must tick with wall time even when the
+    // report itself is unchanged (binding had no time dependency,
+    // so "約 5 小時後" froze until the model happened to rebuild).
+    property int clockTick: 0
+    Timer {
+        interval: 30000
+        running: root.expanded && root.panelMode === 0
+        repeat: true
+        onTriggered: root.clockTick += 1
     }
 
     Timer {
         interval: 250
-        running: root.expanded && root.nowPlaying !== null
+        running: root.expanded && root.panelMode === 1
+            && root.nowPlaying !== null
             && root.nowPlaying.status === "Playing"
         repeat: true
         onTriggered: { root.localPosition += 0.25; root.updateCurLyric(); }
@@ -822,11 +873,11 @@ PlasmoidItem {
         onTriggered: root.recentChange = false
     }
 
-    // Live polling: 8s on the Token page, 15s elsewhere. Quota TTL is
-    // 20s in the backend and remote APIs cache 10 min, so this mainly
-    // picks up local CLI logs in near real time.
+    // Live polling: 8s on the Token page, 30s elsewhere (collapsed
+    // pill / music page). Quota TTL is 60s in the backend and remote
+    // APIs cache 10 min, so this mainly picks up local CLI logs.
     Timer {
-        interval: root.expanded && root.panelMode === 0 ? 8000 : 15000
+        interval: root.expanded && root.panelMode === 0 ? 8000 : 30000
         running: true
         repeat: true
         triggeredOnStart: true
@@ -944,6 +995,7 @@ PlasmoidItem {
                 Row {
                     visible: root.nowPlaying !== null
                         && root.nowPlaying.status === "Playing"
+                    height: 16
                     spacing: 2
                     Repeater {
                         model: 5
@@ -1499,14 +1551,23 @@ PlasmoidItem {
                                     && modelData.resets_at !== undefined
                                 text: {
                                     if (!modelData.resets_at) return "";
+                                    var tick = root.clockTick; // re-eval per minute-ish
                                     var reset = new Date(modelData.resets_at);
-                                    var mins = Math.max(0, Math.round(
-                                        (reset - new Date()) / 60000));
+                                    var mins = Math.round(
+                                        (reset - new Date()) / 60000);
                                     var when = modelData.resets_at
                                         .replace("T", " ").slice(5, 16);
-                                    return i18n("%1 重置（約 %2 小時 %3 分後）",
+                                    var src = modelData.source === "session"
+                                        ? i18n(" · 本機快照 %1",
+                                            (modelData.snapshot_at || "")
+                                                .replace("T", " ").slice(5, 16))
+                                        : "";
+                                    if (mins <= 0)
+                                        return i18n("%1 已到重置時間，等待更新%2",
+                                                    when, src);
+                                    return i18n("%1 重置（約 %2 小時 %3 分後）%4",
                                                 when, Math.floor(mins / 60),
-                                                mins % 60);
+                                                mins % 60, src);
                                 }
                                 opacity: root.secondaryOpacity
                                 font.pointSize: Kirigami.Theme.smallFont.pointSize
@@ -1813,6 +1874,10 @@ PlasmoidItem {
                             from: 0; to: 100; stepSize: 1
                             value: root.volumePercent >= 0 ? root.volumePercent : 0
                             enabled: root.volumePercent >= 0
+                            onPressedChanged: {
+                                root.volumeDragging = pressed;
+                                if (!pressed) root.flushVolume();
+                            }
                             onMoved: root.setVolume(Math.round(value))
                         }
                         PlasmaComponents.Label {
@@ -1847,6 +1912,8 @@ PlasmoidItem {
                                 cache: true
                                 source: root.nowPlaying ? root.coverUrl : ""
                                 fillMode: Image.PreserveAspectCrop
+                                sourceSize.width: 256
+                                sourceSize.height: 256
                             }
                             PlasmaComponents.Label {
                                 anchors.centerIn: parent
@@ -2046,8 +2113,8 @@ PlasmoidItem {
                                 : Math.max(0.6, 1 - Math.abs(modelData.abs - cur) * 0.12)
                             layer.enabled: isCur
                             layer.effect: DropShadow {
-                                radius: 14
-                                samples: 29
+                                radius: 12
+                                samples: 17
                                 color: Qt.rgba(1, 1, 1,
                                     isCur
                                         ? 0.9 * root.materialIntensity : 0)
@@ -2055,11 +2122,7 @@ PlasmoidItem {
                                 verticalOffset: 0
                             }
                             Behavior on opacity {
-                                NumberAnimation { duration: 350
-                                    easing.type: Easing.OutCubic }
-                            }
-                            Behavior on font.pixelSize {
-                                NumberAnimation { duration: 350
+                                NumberAnimation { duration: 180
                                     easing.type: Easing.OutCubic }
                             }
                             MouseArea {

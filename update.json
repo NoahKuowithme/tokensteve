@@ -1,6 +1,6 @@
 {
-  "version": "0.33.15",
-  "deb_url": "https://api.github.com/repos/NoahKuowithme/tokensteve/contents/dist/tokensteve_0.33.15_amd64.deb.b64",
-  "sha256": "47e1109504e07bf30ce18f4593843fd89358ed10e6426b21be545b227d7600ee",
-  "notes": "更新至 0.33.15：音樂搜尋（Spotify／本地／全部）、背景點歌、歌詞查詢清理、音樂區音量滑桿與靜音"
+  "version": "0.33.16",
+  "deb_url": "https://api.github.com/repos/NoahKuowithme/tokensteve/contents/dist/tokensteve_0.33.16_amd64.deb.b64",
+  "sha256": "e3c2e6bdf80a08bf9c72c3350adf88582bb7d82e1cfcf4bad7624c974ee21ee5",
+  "notes": "更新至 0.33.16：修卡頓（收合輪詢降頻、音量拉桿節流、清單增量更新）、Codex 額度不再鎖在舊五小時重置（過期快照丟棄、即時值優先、失敗保留好資料）"
 }

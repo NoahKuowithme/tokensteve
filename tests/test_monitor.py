@@ -142,10 +142,48 @@ def main() -> int:
         check("codex model breakdown",
               by_id["codex"]["models"][0]["periods"]["today"]["total"], 2500)
 
+        # Expired 5h snapshot must not lock the quota card at the old
+        # reset time: primary window already reset -> dropped, weekly
+        # (still in the future) kept and marked as a session snapshot.
+        stale = {"timestamp": TODAY, "type": "event_msg", "payload": {
+            "type": "token_count",
+            "info": {"total_token_usage": {
+                "input_tokens": 3000, "cached_input_tokens": 1500,
+                "output_tokens": 500, "reasoning_output_tokens": 120,
+                "total_tokens": 3500}},
+            "rate_limits": {"plan_type": "plus", "primary": {
+                "used_percent": 100.0, "window_minutes": 300,
+                "resets_at": int((NOW - timedelta(hours=1)).timestamp())},
+                "secondary": {"used_percent": 80.0, "window_minutes": 10080,
+                              "resets_at": int((NOW + timedelta(days=2)).timestamp())}}}}
+        with open(home / ".codex/sessions/2026/01/01/rollout-a.jsonl", "a") as fh:
+            fh.write("\n" + json.dumps(stale))
+        report_stale = run_report(os.environ.copy())
+        codex_stale = {p["id"]: p for p in report_stale["providers"]}["codex"]
+        check("expired 5h snapshot dropped, weekly kept",
+              [l["label"] for l in codex_stale["rate_limits"]], ["7 天"])
+        check("snapshot source marked",
+              codex_stale["rate_limits"][0].get("source"), "session")
+
+        # volume-set must spawn wpctl once (no read-back spawn per drag tick)
+        fakebin = home / "fakebin"; fakebin.mkdir(exist_ok=True)
+        log = home / "wpctl.log"
+        wpctl = fakebin / "wpctl"
+        wpctl.write_text('#!/bin/sh\necho "$@" >> "%s"\n'
+                         'if [ "$1" = get-volume ]; then echo "Volume: 0.50"; fi\n' % log)
+        wpctl.chmod(0o755)
+        env = os.environ.copy()
+        env["PATH"] = str(fakebin) + ":" + env["PATH"]
+        out = subprocess.run([str(BIN), "--volume-set", "42"], env=env,
+                             capture_output=True, text=True, check=True)
+        check("volume-set percent", json.loads(out.stdout)["percent"], 42)
+        check("volume-set wpctl spawns",
+              len(log.read_text().strip().splitlines()), 1)
+
         # second run hits the file cache and must agree
         report2 = run_report(os.environ.copy())
         check("cached run totals", report2["totals"]["today"]["total"],
-              report["totals"]["today"]["total"])
+              report_stale["totals"]["today"]["total"])
 
     if failures:
         print("\nFAILURES:")

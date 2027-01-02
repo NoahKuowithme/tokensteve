@@ -16,7 +16,7 @@ follows Apple HIG hard thresholds and the Tokamak material split
 ## Install
 
 ```bash
-sudo apt install ./tokensteve_0.33.15_amd64.deb
+sudo apt install ./tokensteve_0.33.16_amd64.deb
 ```
 
 After installing: right-click the panel → "Add Widgets" → search for
@@ -89,8 +89,15 @@ tokensteve --refresh  # ignore the API cache
   deduplicated by message id + requestId (streaming duplicate lines
   count once).
 - Quota/API queries and the GPU/Ollama probes run in parallel; opening
-  the panel reuses the quota cache (20 s TTL) instead of force-refreshing
-  every provider, and unchanged reports do not rebuild the widget.
+  the panel reuses the quota cache (60 s TTL) instead of force-refreshing
+  every provider, unchanged reports do not rebuild the widget, and only
+  derived lists whose content changed are reassigned. Collapsed, the
+  panel polls music every 2-4 s (without the position probe) and token
+  data every 30 s; the volume slider sends trailing-throttled updates.
+- Live quota wins over session snapshots: an expired 5-hour snapshot is
+  dropped instead of locking the card at the old reset time, a failed
+  quota query keeps the last good data, and OAuth token refresh is
+  attempted at most once per provider per 5 minutes.
 - Project rankings merge by working directory: the same repo run under
   Codex, Claude, and OpenCode becomes one row listing the sources that
   contributed.

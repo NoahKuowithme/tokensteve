@@ -16,7 +16,7 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::time::{SystemTime, UNIX_EPOCH};
 
-const VERSION: &str = "0.33.15";
+const VERSION: &str = "0.33.16";
 const CACHE_VERSION: u64 = 4;
 const PERIODS: [&str; 3] = ["today", "7d", "30d"];
 const PERIOD_LIMITS: [i64; 3] = [0, 6, 29];
@@ -990,13 +990,32 @@ fn collect_codex(cache: &mut FileCache, keep: &mut HashSet<String>) -> Provider 
                     } else {
                         fallback.to_string()
                     };
+                    // A snapshot whose reset time already passed is
+                    // stale history, not current quota: showing it
+                    // locks the card at the old reset (100%, "0 min
+                    // left") whenever the live API is unreachable.
+                    // Drop expired windows; live data replaces the
+                    // rest when it arrives.
+                    let snapshot_ts = item.get("ts")
+                        .and_then(|v| v.as_i64()).unwrap_or(0);
+                    let resets_epoch = window.get("resets_at")
+                        .and_then(parse_ts)
+                        .or_else(|| window.get("resets_in_seconds")
+                            .and_then(|v| v.as_i64())
+                            .map(|secs| snapshot_ts + secs));
+                    if resets_epoch.map_or(false, |r| r <= now_epoch()) {
+                        continue;
+                    }
                     provider.rate_limits.push(json!({
                         "label": label,
                         "used_percent": window.get("used_percent")
                             .and_then(|v| v.as_f64()).unwrap_or(0.0),
                         "window_minutes": minutes,
-                        "resets_at": window.get("resets_at")
-                            .and_then(parse_ts).map(format_local),
+                        "resets_at": resets_epoch.map(format_local),
+                        "source": "session",
+                        "snapshot_at": if snapshot_ts > 0 {
+                            json!(format_local(snapshot_ts))
+                        } else { Value::Null },
                     }));
                 }
             }
@@ -1569,21 +1588,27 @@ fn api_cache_ttl<F: FnOnce() -> Result<Value, String>>(
     fetch: F,
 ) -> Result<Value, String> {
     let path = cache_dir().join(format!("{name}-api.json"));
+    let cached: Option<Value> = std::fs::read_to_string(&path).ok()
+        .and_then(|text| serde_json::from_str::<Value>(&text).ok());
     if !refresh {
-        if let Ok(text) = std::fs::read_to_string(&path) {
-            if let Ok(v) = serde_json::from_str::<Value>(&text) {
-                let fetched = v.get("fetched_at").and_then(|x| x.as_i64()).unwrap_or(0);
-                let age = now_epoch() - fetched;
-                if age < ttl {
-                    if let Some(data) = v.get("data") {
-                        return Ok(data.clone());
-                    }
+        if let Some(v) = &cached {
+            let fetched = v.get("fetched_at").and_then(|x| x.as_i64()).unwrap_or(0);
+            if now_epoch() - fetched < ttl {
+                if let Some(data) = v.get("data") {
+                    return Ok(data.clone());
                 }
-                // Recent failure: back off instead of curling every poll.
-                if age < 60 {
-                    if let Some(error) = v.get("error").and_then(|x| x.as_str()) {
-                        return Err(error.to_string());
-                    }
+            }
+            // Recent failure: back off instead of curling every poll.
+            // Stale data still wins over an error (and over older
+            // session snapshots) while the network is down.
+            let error_at = v.get("error_at").and_then(|x| x.as_i64())
+                .unwrap_or(fetched);
+            if now_epoch() - error_at < 60 {
+                if let Some(data) = v.get("data") {
+                    return Ok(data.clone());
+                }
+                if let Some(error) = v.get("error").and_then(|x| x.as_str()) {
+                    return Err(error.to_string());
                 }
             }
         }
@@ -1596,13 +1621,59 @@ fn api_cache_ttl<F: FnOnce() -> Result<Value, String>>(
             Ok(data)
         }
         Err(error) => {
-            // Keep any stale data for a later successful refresh, but
-            // stamp the failure so the next polls skip the network.
-            let payload = json!({"fetched_at": now_epoch(), "error": error});
+            // Preserve stale data; only stamp the failure. The old
+            // code overwrote the whole cache with the error, so one
+            // transient failure erased the last good quota and the
+            // UI fell back to a locked session snapshot.
+            let mut payload = cached.unwrap_or_else(|| json!({}));
+            if let Some(obj) = payload.as_object_mut() {
+                obj.insert("error".into(), json!(error));
+                obj.insert("error_at".into(), json!(now_epoch()));
+                if !obj.contains_key("fetched_at") {
+                    obj.insert("fetched_at".into(), json!(0));
+                }
+            }
             let _ = std::fs::write(&path, payload.to_string());
+            if let Some(data) = payload.get("data") {
+                return Ok(data.clone());
+            }
             Err(error)
         }
     }
+}
+
+/// Write a successful post-token-refresh query into the API cache.
+/// Without this the next poll re-hit the error stamp, refreshed the
+/// OAuth token again, and stormed the token endpoint every poll.
+fn cache_api_data(name: &str, data: &Value) {
+    let _ = std::fs::create_dir_all(cache_dir());
+    let payload = json!({"fetched_at": now_epoch(), "data": data});
+    let _ = std::fs::write(
+        cache_dir().join(format!("{name}-api.json")), payload.to_string());
+}
+
+/// At most one OAuth token-refresh attempt per provider per 5 min
+/// (manual --refresh bypasses), so a revoked token cannot turn the
+/// 15-30s panel poll into a token-endpoint hammer.
+fn token_refresh_gate(name: &str, force: bool) -> bool {
+    let path = cache_dir().join(format!("{name}-refresh.json"));
+    if !force {
+        if let Ok(text) = std::fs::read_to_string(&path) {
+            if let Ok(v) = serde_json::from_str::<Value>(&text) {
+                let at = v.get("at").and_then(|x| x.as_i64()).unwrap_or(0);
+                if now_epoch() - at < 300 {
+                    return false;
+                }
+            }
+        }
+    }
+    let _ = std::fs::create_dir_all(cache_dir());
+    let _ = std::fs::write(&path, json!({"at": now_epoch()}).to_string());
+    true
+}
+
+fn auth_rejected(error: &str) -> bool {
+    error.contains("401") || error.contains("403")
 }
 
 fn start_of_window_epoch() -> i64 {
@@ -1828,7 +1899,7 @@ fn collect(refresh: bool, use_api: bool, use_cache: bool, include_local: bool) -
     // independent; wall time is now the slowest single call.
     let (local, extra) = std::thread::scope(|scope| {
         let local_handle = if include_local {
-            Some(scope.spawn(local_status))
+            Some(scope.spawn(move || local_status(refresh)))
         } else {
             None
         };
@@ -2239,12 +2310,18 @@ fn volume_state()->Value{
  json!({"percent":-1,"muted":false,"backend":"","error":"wpctl/pactl unavailable"})
 }
 fn volume_set(pct:i64)->Value{
+ // No read-back: the slider is optimistic and polls separately.
+ // Reading back doubled the wpctl/pactl spawns on every drag tick.
  let pct=pct.clamp(0,100);
  let frac=format!("{:.2}",pct as f64/100.0);
- if run_out("wpctl",&["set-volume","@DEFAULT_AUDIO_SINK@", &frac]).is_some(){return volume_state();}
+ if run_out("wpctl",&["set-volume","@DEFAULT_AUDIO_SINK@", &frac]).is_some(){
+  return json!({"percent":pct,"backend":"wpctl"});
+ }
  let p=format!("{pct}%");
- let _=run_out("pactl",&["set-sink-volume","@DEFAULT_SINK@", &p]);
- volume_state()
+ if run_out("pactl",&["set-sink-volume","@DEFAULT_SINK@", &p]).is_some(){
+  return json!({"percent":pct,"backend":"pactl"});
+ }
+ json!({"percent":-1,"backend":"","error":"wpctl/pactl unavailable"})
 }
 fn volume_mute_toggle()->Value{
  if run_out("wpctl",&["set-mute","@DEFAULT_AUDIO_SINK@","toggle"]).is_some(){return volume_state();}
@@ -2615,7 +2692,7 @@ fn fetch_gpt_quota(refresh: bool) -> Option<Value> {
     let account_id = auth.get("tokens")
         .and_then(|t| t.get("account_id"))
         .and_then(|v| v.as_str()).unwrap_or("").to_string();
-    let query = |access: &str| -> Option<Value> {
+    let query = |access: &str| -> Result<Value, String> {
         let mut headers = vec![
             format!("Authorization: Bearer {access}"),
             "User-Agent: codex_cli_rs".to_string(),
@@ -2624,18 +2701,27 @@ fn fetch_gpt_quota(refresh: bool) -> Option<Value> {
         if !account_id.is_empty() {
             headers.push(format!("ChatGPT-Account-Id: {account_id}"));
         }
-        curl_json("https://chatgpt.com/backend-api/wham/usage", &headers).ok()
-            .filter(|v| v.get("rate_limit").is_some())
+        curl_json("https://chatgpt.com/backend-api/wham/usage", &headers)
+            .and_then(|v| if v.get("rate_limit").is_some() {
+                Ok(v)
+            } else {
+                Err("quota query failed".to_string())
+            })
     };
     let access = auth.get("tokens")
         .and_then(|t| t.get("access_token"))
         .and_then(|v| v.as_str()).unwrap_or("").to_string();
     if !access.is_empty() {
-        if let Some(v) = api_cache_ttl("gpt-quota", refresh, 20, || {
-            query(&access).ok_or_else(|| "quota query failed".to_string())
-        }).ok().filter(|v| v.get("rate_limit").is_some()) {
-            return Some(v);
+        match api_cache_ttl("gpt-quota", refresh, 60, || query(&access)) {
+            Ok(v) if v.get("rate_limit").is_some() => return Some(v),
+            // Network/5xx: keep the error-stamp backoff, do not burn
+            // a token refresh on a transient failure.
+            Err(e) if !auth_rejected(&e) => return None,
+            _ => {}
         }
+    }
+    if !token_refresh_gate("gpt-quota", refresh) {
+        return None;
     }
     // Access token expired: refresh it like the Codex CLI would.
     let refresh_token = auth.get("tokens")
@@ -2682,7 +2768,9 @@ fn fetch_gpt_quota(refresh: bool) -> Option<Value> {
                 &auth_path, std::fs::Permissions::from_mode(0o600));
         }
     }
-    query(&new_access)
+    let usage = query(&new_access).ok()?;
+    cache_api_data("gpt-quota", &usage);
+    Some(usage)
 }
 
 fn apply_gpt_quota(provider: &mut Provider, refresh: bool) {
@@ -2716,18 +2804,24 @@ fn apply_gpt_quota(provider: &mut Provider, refresh: bool) {
         } else {
             fallback.to_string()
         };
+        let resets_epoch = window.get("reset_at")
+            .and_then(parse_ts)
+            .filter(|r| *r > 0)
+            .or_else(|| window.get("reset_after_seconds")
+                .and_then(|v| v.as_i64())
+                .map(|secs| now_epoch() + secs));
         fresh.push(json!({
             "label": label,
             "used_percent": window.get("used_percent")
                 .and_then(|v| v.as_f64()).unwrap_or(0.0),
             "window_minutes": seconds / 60,
-            "resets_at": window.get("reset_at")
-                .and_then(parse_ts).map(format_local),
+            "resets_at": resets_epoch.map(format_local),
+            "source": "live",
         }));
     }
-    if !fresh.is_empty() {
-        provider.rate_limits = fresh;
-    }
+    // Live response wins outright, even if it carries no windows:
+    // never let an older session snapshot resurface underneath it.
+    provider.rate_limits = fresh;
     if !provider.rate_limits.is_empty() && provider.status != "ok" {
         provider.status = "ok".into();
         provider.note = "ChatGPT 訂閱額度（Codex 登入）".into();
@@ -2752,9 +2846,10 @@ fn notify_quota_refill(provider: &Provider) {
             .get("used_percent")
             .and_then(|v| v.as_f64())
             .unwrap_or(0.0);
-        current.insert(label.clone(), json!(used));
+        let key = format!("{}:{}", provider.id, label);
+        current.insert(key.clone(), json!(used));
         let before = previous
-            .get(&label)
+            .get(&key)
             .and_then(|v| v.as_f64())
             .unwrap_or(0.0);
         if before >= 50.0 && used <= 5.0 {
@@ -2768,7 +2863,7 @@ fn notify_quota_refill(provider: &Provider) {
                     "-u",
                     "normal",
                     "SWARM IT",
-                    &format!("GPT {label}額度已重置，SWARM IT！"),
+                    &format!("{} {label}額度已重置，SWARM IT！", provider.name),
                 ])
                 .stdin(Stdio::null())
                 .stdout(Stdio::null())
@@ -2797,6 +2892,7 @@ fn quota_window(label: &str, used_percent: f64, resets_at: Option<Value>) -> Val
         "used_percent": used_percent,
         "window_minutes": 0,
         "resets_at": resets_at.and_then(|v| parse_ts(&v)).map(format_local),
+        "source": "live",
     })
 }
 
@@ -2837,7 +2933,8 @@ fn apply_claude_quota(provider: &mut Provider, refresh: bool) {
         let refresh_token = creds.get("claudeAiOauth")
             .and_then(|o| o.get("refreshToken"))
             .and_then(|v| v.as_str()).unwrap_or("").to_string();
-        if !refresh_token.is_empty() {
+        if !refresh_token.is_empty()
+            && token_refresh_gate("claude-quota", refresh) {
             let body = json!({
                 "grant_type": "refresh_token",
                 "refresh_token": refresh_token,
@@ -2870,6 +2967,9 @@ fn apply_claude_quota(provider: &mut Provider, refresh: bool) {
                         }
                     }
                     usage = query(new_access);
+                    if let Some(u) = &usage {
+                        cache_api_data("claude-quota", u);
+                    }
                 } else {
                     eprintln!("tokensteve: claude token refresh rejected");
                 }
@@ -2978,7 +3078,8 @@ fn apply_gemini_quota(provider: &mut Provider, refresh: bool) {
     if quota.is_none() {
         let refresh_token = creds.get("refresh_token")
             .and_then(|v| v.as_str()).unwrap_or("").to_string();
-        if !refresh_token.is_empty() {
+        if !refresh_token.is_empty()
+            && token_refresh_gate("gemini-quota", refresh) {
             let body = json!({
                 "client_id": std::env::var("TOKENSTEVE_GEMINI_CLIENT_ID").unwrap_or_default(),
                 "client_secret": std::env::var("TOKENSTEVE_GEMINI_CLIENT_SECRET").unwrap_or_default(),
@@ -3007,6 +3108,9 @@ fn apply_gemini_quota(provider: &mut Provider, refresh: bool) {
                         }
                     }
                     quota = query(new_access);
+                    if let Some(q) = &quota {
+                        cache_api_data("gemini-quota", q);
+                    }
                 } else {
                     eprintln!("tokensteve: gemini token refresh rejected");
                 }
@@ -3322,7 +3426,13 @@ fn ping_providers() -> i32 {
 
 
 // --------------------------------------------------------- local models ---
-fn local_status() -> Value {
+fn local_status(refresh: bool) -> Value {
+    // nvidia-smi + Ollama probe at most every 30s, not every poll.
+    api_cache_ttl("local-status", refresh, 30, || Ok(local_status_uncached()))
+        .unwrap_or(Value::Null)
+}
+
+fn local_status_uncached() -> Value {
     // RAM from /proc/meminfo
     let mut ram_total = 0u64;
     let mut ram_avail = 0u64;
