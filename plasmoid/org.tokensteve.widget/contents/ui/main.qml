@@ -89,6 +89,9 @@ PlasmoidItem {
     property string searchError: ""
     property bool searchBusy: false
     property string searchSource: "spotify"
+    // Search starts collapsed so cover/lyrics/footer are never squeezed;
+    // expanding caps results below so layout height stays bounded.
+    property bool searchExpanded: false
     property int volumePercent: -1
     property bool volumeMuted: false
     property bool volumeBusy: false
@@ -1310,7 +1313,8 @@ PlasmoidItem {
                 Math.min(1.6, width / 760))
             anchors.fill: parent
             contentWidth: width
-            contentHeight: root.panelMode === 0 ? column.implicitHeight : musicColumn.implicitHeight
+            contentHeight: (root.panelMode === 0 ? column.implicitHeight
+                : musicColumn.implicitHeight) + 16
             clip: true
 
             ColumnLayout {
@@ -1848,14 +1852,23 @@ PlasmoidItem {
                         }
                         PlasmaComponents.Button {
                             Layout.preferredHeight: 40
-                            text: i18n("搜尋")
-                            onClicked: root.runMusicSearch(musicSearchField.text)
+                            Layout.minimumWidth: 72
+                            checkable: true
+                            checked: root.searchExpanded
+                            text: root.searchExpanded
+                                ? i18n("搜尋 ▴") : i18n("搜尋 ▾")
+                            onClicked: {
+                                root.searchExpanded = !root.searchExpanded;
+                                if (root.searchExpanded)
+                                    musicSearchField.forceActiveFocus();
+                            }
                         }
                     }
                     PlasmaComponents.TextField {
                         id: musicSearchField
+                        visible: root.searchExpanded
                         Layout.fillWidth: true
-                        Layout.preferredHeight: 44
+                        Layout.preferredHeight: root.searchExpanded ? 44 : 0
                         placeholderText: i18n("搜尋音樂（Spotify / 本地）")
                         onTextChanged: searchDebounce.restart()
                         onAccepted: root.runMusicSearch(text)
@@ -1866,7 +1879,8 @@ PlasmoidItem {
                         }
                     }
                     PlasmaComponents.Label {
-                        visible: root.searchBusy || root.searchError.length > 0
+                        visible: root.searchExpanded
+                            && (root.searchBusy || root.searchError.length > 0)
                         text: root.searchBusy ? i18n("搜尋中…") : root.searchError
                         color: Qt.rgba(1, 1, 1, 0.5)
                         font.pixelSize: 11 * root.uiScale
@@ -1874,7 +1888,8 @@ PlasmoidItem {
                         elide: Text.ElideRight
                     }
                     Repeater {
-                        model: root.searchResults
+                        model: root.searchExpanded
+                            ? root.searchResults.slice(0, 4) : []
                         delegate: Rectangle {
                             Layout.fillWidth: true
                             height: 40 * root.uiScale
@@ -1951,6 +1966,9 @@ PlasmoidItem {
                     RowLayout {
                         visible: root.nowPlaying !== null
                         Layout.fillWidth: true
+                        Layout.preferredHeight: 96 * root.uiScale
+                        Layout.minimumHeight: 96 * root.uiScale
+                        z: 2
                         spacing: 16
                         Rectangle {
                             Layout.preferredWidth: 96 * root.uiScale

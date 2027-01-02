@@ -1,6 +1,6 @@
 {
-  "version": "0.33.19",
-  "deb_url": "https://api.github.com/repos/NoahKuowithme/tokensteve/contents/dist/tokensteve_0.33.19_amd64.deb.b64",
-  "sha256": "e026f125f61dfa5c97670f24453d034cd679f30d1bcb9a2899414ee2c98c5c68",
-  "notes": "更新至 0.33.19：音樂頁背景封面還原可見，不遮擋操作"
+  "version": "0.33.20",
+  "deb_url": "https://api.github.com/repos/NoahKuowithme/tokensteve/contents/dist/tokensteve_0.33.20_amd64.deb.b64",
+  "sha256": "9de743fa34eb6c85fa2cad9b0972e26657a53374cfc2d23f148e5c9b0cb3ef48",
+  "notes": "更新至 0.33.20：搜尋列可收合（預設收起），專輯封面完整顯示不被擋"
 }
