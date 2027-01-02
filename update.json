@@ -1,6 +1,6 @@
 {
-  "version": "0.33.16",
-  "deb_url": "https://api.github.com/repos/NoahKuowithme/tokensteve/contents/dist/tokensteve_0.33.16_amd64.deb.b64",
-  "sha256": "e3c2e6bdf80a08bf9c72c3350adf88582bb7d82e1cfcf4bad7624c974ee21ee5",
-  "notes": "更新至 0.33.16：修卡頓（收合輪詢降頻、音量拉桿節流、清單增量更新）、Codex 額度不再鎖在舊五小時重置（過期快照丟棄、即時值優先、失敗保留好資料）"
+  "version": "0.33.17",
+  "deb_url": "https://api.github.com/repos/NoahKuowithme/tokensteve/contents/dist/tokensteve_0.33.17_amd64.deb.b64",
+  "sha256": "af09b4566d81724fd37052329f70a6f868fa135b49696adf5475b51306c78357",
+  "notes": "更新至 0.33.17：音樂頁 UX（背景封面暗化不遮擋、播放控制固定底部不需捲動、搜尋/音量/歌詞層次與對比）"
 }

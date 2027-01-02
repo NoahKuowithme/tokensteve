@@ -16,7 +16,7 @@ follows Apple HIG hard thresholds and the Tokamak material split
 ## Install
 
 ```bash
-sudo apt install ./tokensteve_0.33.16_amd64.deb
+sudo apt install ./tokensteve_0.33.17_amd64.deb
 ```
 
 After installing: right-click the panel → "Add Widgets" → search for

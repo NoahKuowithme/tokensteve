@@ -1052,7 +1052,7 @@ PlasmoidItem {
     fullRepresentation: PlasmaExtras.Representation {
         collapseMarginsHint: true
         Layout.preferredWidth: root.panelMode === 1 ? 760 : Kirigami.Units.gridUnit * 38
-        Layout.preferredHeight: root.panelMode === 1 ? 336 : Kirigami.Units.gridUnit * 46
+        Layout.preferredHeight: root.panelMode === 1 ? 500 : Kirigami.Units.gridUnit * 46
         Layout.minimumWidth: Kirigami.Units.gridUnit * 24
         Layout.minimumHeight: Kirigami.Units.gridUnit * 16
 
@@ -1206,6 +1206,49 @@ PlasmoidItem {
             }
         }
 
+        footer: Item {
+            visible: root.panelMode === 1
+            implicitHeight: root.panelMode === 1 ? 96 : 0
+            Rectangle { anchors.fill: parent; color: "#000000"
+                Rectangle { anchors.top: parent.top; width: parent.width; height: 1; color: Qt.rgba(1,1,1,0.18) } }
+            ColumnLayout {
+                anchors.fill: parent; anchors.margins: 10; spacing: 2
+                RowLayout {
+                    Layout.fillWidth: true; spacing: 8
+                    PlasmaComponents.Label { text: root.nowPlaying ? root.fmtTime(root.localPosition) : "0:00"; color: "#ffffff" }
+                    Rectangle {
+                        id: footerSeek; Layout.fillWidth: true; height: 28; color: "transparent"
+                        Rectangle { anchors.verticalCenter: parent.verticalCenter; width: parent.width; height: 4; radius: 2; color: Qt.rgba(1,1,1,0.25) }
+                        Rectangle { anchors.verticalCenter: parent.verticalCenter; height: 4; radius: 2; color: "#ffffff"
+                            width: parent.width * (root.nowPlaying && root.nowPlaying.length > 0 ? Math.min(1, root.localPosition / root.nowPlaying.length) : 0) }
+                        MouseArea { anchors.fill: parent; cursorShape: Qt.PointingHandCursor; preventStealing: true
+                            onReleased: function(mouse) {
+                                if (!root.nowPlaying || root.nowPlaying.length <= 0) return;
+                                var target = mouse.x / footerSeek.width * root.nowPlaying.length;
+                                root.localPosition = target; root.seekSuppressUntil = Date.now() + 1500;
+                                seekExecutable.connectSource("playerctl -p " + root.nowPlaying.player + " position " + target.toFixed(1) + " # " + Date.now());
+                            } }
+                    }
+                    PlasmaComponents.Label { text: root.nowPlaying ? root.fmtTime(root.nowPlaying.length) : "0:00"; color: Qt.rgba(1,1,1,0.78) }
+                }
+                RowLayout {
+                    Layout.alignment: Qt.AlignHCenter; spacing: 28
+                    PlasmaComponents.ToolButton { icon.name: "media-skip-backward"; flat: true; enabled: root.nowPlaying !== null
+                        Layout.preferredWidth: 52; Layout.preferredHeight: 52
+                        onClicked: { seekExecutable.connectSource("playerctl -p " + root.nowPlaying.player + " previous # " + Date.now()); quickPollTimer.restart(); root.clickFeedback(); } }
+                    PlasmaComponents.ToolButton { flat: true; enabled: root.nowPlaying !== null
+                        icon.name: root.nowPlaying && root.nowPlaying.status === "Playing" ? "media-playback-pause" : "media-playback-start"
+                        Layout.preferredWidth: 60; Layout.preferredHeight: 60
+                        onClicked: { var np = root.nowPlaying; np.status = np.status === "Playing" ? "Paused" : "Playing";
+                            root.optimisticUntil = Date.now() + 1500; root.nowPlaying = np;
+                            seekExecutable.connectSource("playerctl -p " + np.player + " play-pause # " + Date.now()); root.clickFeedback(); } }
+                    PlasmaComponents.ToolButton { icon.name: "media-skip-forward"; flat: true; enabled: root.nowPlaying !== null
+                        Layout.preferredWidth: 52; Layout.preferredHeight: 52
+                        onClicked: { seekExecutable.connectSource("playerctl -p " + root.nowPlaying.player + " next # " + Date.now()); quickPollTimer.restart(); root.clickFeedback(); } }
+                }
+            }
+        }
+
         Rectangle {
             anchors.fill: parent
             anchors.margins: -16
@@ -1240,9 +1283,9 @@ PlasmoidItem {
             asynchronous: true
             cache: true
             fillMode: Image.PreserveAspectCrop
-            opacity: 0.38
-            sourceSize.width: 760
-            sourceSize.height: 400
+            opacity: 0.10
+            sourceSize.width: 380
+            sourceSize.height: 200
             smooth: true
         }
         Rectangle {
@@ -1250,8 +1293,8 @@ PlasmoidItem {
             visible: root.panelMode === 1 && root.nowPlaying !== null
                 && root.coverUrl
             gradient: Gradient {
-                GradientStop { position: 0.0; color: Qt.rgba(0, 0, 0, 0.45) }
-                GradientStop { position: 1.0; color: Qt.rgba(0, 0, 0, 0.55) }
+                GradientStop { position: 0.0; color: Qt.rgba(0, 0, 0, 0.86) }
+                GradientStop { position: 1.0; color: Qt.rgba(0, 0, 0, 0.92) }
             }
         }
 
@@ -1782,7 +1825,7 @@ PlasmoidItem {
 
                 ColumnLayout {
                     Layout.fillWidth: false
-                    Layout.preferredWidth: (flick.width - 56) * 0.56
+                    Layout.preferredWidth: (flick.width - 56) * 0.60
                     Layout.alignment: Qt.AlignTop
                     spacing: 16
                     RowLayout {
@@ -1790,6 +1833,7 @@ PlasmoidItem {
                         Repeater {
                             model: [{k:"spotify",t:"Spotify"},{k:"local",t:"本地"},{k:"all",t:"全部"}]
                             delegate: PlasmaComponents.Button {
+                                Layout.preferredHeight: 40
                                 text: modelData.t
                                 checkable: true
                                 checked: root.searchSource === modelData.k
@@ -1797,6 +1841,7 @@ PlasmoidItem {
                             }
                         }
                         PlasmaComponents.Button {
+                            Layout.preferredHeight: 40
                             text: i18n("搜尋")
                             onClicked: root.runMusicSearch(musicSearchField.text)
                         }
@@ -1804,6 +1849,7 @@ PlasmoidItem {
                     PlasmaComponents.TextField {
                         id: musicSearchField
                         Layout.fillWidth: true
+                        Layout.preferredHeight: 44
                         placeholderText: i18n("搜尋音樂（Spotify / 本地）")
                         onTextChanged: searchDebounce.restart()
                         onAccepted: root.runMusicSearch(text)
@@ -1865,12 +1911,14 @@ PlasmoidItem {
                         Layout.fillWidth: true
                         spacing: 8
                         PlasmaComponents.Button {
+                            Layout.preferredHeight: 40
                             text: root.volumeMuted ? i18n("取消靜音") : i18n("靜音")
                             onClicked: root.toggleMute()
                         }
                         PlasmaComponents.Slider {
                             id: volumeSlider
                             Layout.fillWidth: true
+                            Layout.preferredHeight: 40
                             from: 0; to: 100; stepSize: 1
                             value: root.volumePercent >= 0 ? root.volumePercent : 0
                             enabled: root.volumePercent >= 0
@@ -1899,8 +1947,8 @@ PlasmoidItem {
                         Layout.fillWidth: true
                         spacing: 16
                         Rectangle {
-                            Layout.preferredWidth: 128 * root.uiScale
-                            Layout.preferredHeight: 128 * root.uiScale
+                            Layout.preferredWidth: 96 * root.uiScale
+                            Layout.preferredHeight: 96 * root.uiScale
                             radius: 12
                             clip: true
                             color: "#2c2c2e"
@@ -1932,6 +1980,8 @@ PlasmoidItem {
                                 font.weight: Font.DemiBold
                                 font.pixelSize: 17 * root.uiScale
                                 color: "#ffffff"
+                                wrapMode: Text.WordWrap
+                                maximumLineCount: 2
                                 elide: Text.ElideRight
                                 Layout.fillWidth: true
                             }
@@ -1940,7 +1990,7 @@ PlasmoidItem {
                                     ? root.nowPlaying.artist : ""
                                 font.family: "Inter, Noto Sans CJK TC, sans-serif"
                                 font.pixelSize: 13 * root.uiScale
-                                color: Qt.rgba(1, 1, 1, 0.55)
+                                color: Qt.rgba(1, 1, 1, 0.78)
                                 elide: Text.ElideRight
                                 Layout.fillWidth: true
                             }
@@ -1976,7 +2026,7 @@ PlasmoidItem {
                     }
                     Rectangle {
                         id: seekBar
-                        visible: root.nowPlaying !== null
+                        visible: false
                         Layout.fillWidth: true
                         height: 28
                         color: "transparent"
@@ -2026,7 +2076,7 @@ PlasmoidItem {
                         }
                     }
                     PlasmaComponents.Label {
-                        visible: root.nowPlaying !== null
+                        visible: false
                         Layout.alignment: Qt.AlignRight
                         text: root.nowPlaying
                             ? "-" + root.fmtTime(Math.max(0,
@@ -2036,7 +2086,7 @@ PlasmoidItem {
                         font.pointSize: Kirigami.Theme.smallFont.pointSize
                     }
                     RowLayout {
-                        visible: root.nowPlaying !== null
+                        visible: false
                         Layout.alignment: Qt.AlignHCenter
                         spacing: 36
                         PlasmaComponents.ToolButton {
@@ -2086,14 +2136,14 @@ PlasmoidItem {
                 ColumnLayout {
                     visible: root.nowPlaying !== null
                     Layout.fillWidth: false
-                    Layout.preferredWidth: (flick.width - 56) * 0.42
+                    Layout.preferredWidth: (flick.width - 56) * 0.38
                     Layout.alignment: Qt.AlignTop
                     spacing: 8
                     PlasmaComponents.Label {
                         visible: root.lyricLines.length === 0
                         text: i18n("找不到歌詞")
                         Layout.alignment: Qt.AlignHCenter
-                        color: Qt.rgba(1, 1, 1, 0.35)
+                        color: Qt.rgba(1, 1, 1, 0.78)
                     }
                     Repeater {
                         model: root.lyricWindow
@@ -2108,7 +2158,7 @@ PlasmoidItem {
                                 ? Font.DemiBold : Font.Normal
                             font.pixelSize: (isCur ? 18 : 15) * root.uiScale
                             color: isCur
-                                ? "#ffffff" : Qt.rgba(1, 1, 1, 0.55)
+                                ? "#ffffff" : Qt.rgba(1, 1, 1, 0.78)
                             opacity: isCur ? 1
                                 : Math.max(0.6, 1 - Math.abs(modelData.abs - cur) * 0.12)
                             layer.enabled: isCur
