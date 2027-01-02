@@ -1,6 +1,6 @@
 {
   "version": "0.33.15",
-  "deb_url": "https://api.github.com/repos/NoahKuowithme/tokensteve/contents/dist/tokensteve_0.33.11_amd64.deb.b64",
-  "sha256": "3f50ce84c8c55390d047840a5ebcb78264405bb3079fa441aab4121ce52c3fe3",
-  "notes": "更新至 0.33.15：音樂區音量控制（滑桿/靜音，wpctl/pactl）"
+  "deb_url": "https://api.github.com/repos/NoahKuowithme/tokensteve/contents/dist/tokensteve_0.33.15_amd64.deb.b64",
+  "sha256": "47e1109504e07bf30ce18f4593843fd89358ed10e6426b21be545b227d7600ee",
+  "notes": "更新至 0.33.15：音樂搜尋（Spotify／本地／全部）、背景點歌、歌詞查詢清理、音樂區音量滑桿與靜音"
 }
