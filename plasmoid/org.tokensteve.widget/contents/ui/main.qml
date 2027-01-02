@@ -1949,17 +1949,24 @@ PlasmoidItem {
                         Rectangle {
                             Layout.preferredWidth: 96 * root.uiScale
                             Layout.preferredHeight: 96 * root.uiScale
+                            Layout.minimumWidth: 96 * root.uiScale
+                            Layout.minimumHeight: 96 * root.uiScale
+                            Layout.maximumWidth: 96 * root.uiScale
+                            Layout.maximumHeight: 96 * root.uiScale
+                            Layout.alignment: Qt.AlignVCenter
                             radius: 12
                             clip: true
-                            color: "#2c2c2e"
+                            color: "#000000"
                             border.width: 1
                             border.color: Qt.rgba(1, 1, 1, 0.25)
                             Image {
                                 anchors.fill: parent
+                                anchors.margins: 1
                                 asynchronous: true
                                 cache: true
                                 source: root.nowPlaying ? root.coverUrl : ""
-                                fillMode: Image.PreserveAspectCrop
+                                // FIX: complete cover, never crop artwork.
+                                fillMode: Image.PreserveAspectFit
                                 sourceSize.width: 256
                                 sourceSize.height: 256
                             }

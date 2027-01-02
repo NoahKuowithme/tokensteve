@@ -1,6 +1,6 @@
 {
-  "version": "0.33.17",
-  "deb_url": "https://api.github.com/repos/NoahKuowithme/tokensteve/contents/dist/tokensteve_0.33.17_amd64.deb.b64",
-  "sha256": "af09b4566d81724fd37052329f70a6f868fa135b49696adf5475b51306c78357",
-  "notes": "更新至 0.33.17：音樂頁 UX（背景封面暗化不遮擋、播放控制固定底部不需捲動、搜尋/音量/歌詞層次與對比）"
+  "version": "0.33.18",
+  "deb_url": "https://api.github.com/repos/NoahKuowithme/tokensteve/contents/dist/tokensteve_0.33.18_amd64.deb.b64",
+  "sha256": "df06c64329633f7d0e73a71f1400e03f2c067f044c5eb58b6c2c51e26f6fa3e6",
+  "notes": "更新至 0.33.18：音樂頁專輯封面完整顯示不裁切"
 }

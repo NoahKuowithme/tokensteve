@@ -6,7 +6,7 @@
         "Description": "追蹤 Codex、Gemini、Claude、OpenCode 與 GPT API 的 token 用量、模型與專案排行",
         "Icon": "tokensteve",
         "Category": "System Information",
-        "Version": "0.33.17",
+        "Version": "0.33.18",
         "License": "MIT",
         "Authors": [{"Name": "TokenSteve contributors"}]
     },
