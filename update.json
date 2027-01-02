@@ -1,6 +1,6 @@
 {
-  "version": "0.33.18",
-  "deb_url": "https://api.github.com/repos/NoahKuowithme/tokensteve/contents/dist/tokensteve_0.33.18_amd64.deb.b64",
-  "sha256": "df06c64329633f7d0e73a71f1400e03f2c067f044c5eb58b6c2c51e26f6fa3e6",
-  "notes": "更新至 0.33.18：音樂頁專輯封面完整顯示不裁切"
+  "version": "0.33.19",
+  "deb_url": "https://api.github.com/repos/NoahKuowithme/tokensteve/contents/dist/tokensteve_0.33.19_amd64.deb.b64",
+  "sha256": "e026f125f61dfa5c97670f24453d034cd679f30d1bcb9a2899414ee2c98c5c68",
+  "notes": "更新至 0.33.19：音樂頁背景封面還原可見，不遮擋操作"
 }

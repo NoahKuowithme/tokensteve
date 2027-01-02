@@ -87,7 +87,7 @@ dependencies = [
 
 [[package]]
 name = "tokensteve"
-version = "0.33.18"
+version = "0.33.19"
 dependencies = [
  "serde_json",
 ]

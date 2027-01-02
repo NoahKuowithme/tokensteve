@@ -1283,9 +1283,11 @@ PlasmoidItem {
             asynchronous: true
             cache: true
             fillMode: Image.PreserveAspectCrop
-            opacity: 0.10
-            sourceSize.width: 380
-            sourceSize.height: 200
+            // FIX: background cover must stay visible; 0.10 under a 0.86-0.92
+            // black overlay rendered it effectively invisible (~1%).
+            opacity: 0.55
+            sourceSize.width: 520
+            sourceSize.height: 300
             smooth: true
         }
         Rectangle {
@@ -1293,8 +1295,12 @@ PlasmoidItem {
             visible: root.panelMode === 1 && root.nowPlaying !== null
                 && root.coverUrl
             gradient: Gradient {
-                GradientStop { position: 0.0; color: Qt.rgba(0, 0, 0, 0.86) }
-                GradientStop { position: 1.0; color: Qt.rgba(0, 0, 0, 0.92) }
+                orientation: Gradient.Horizontal
+                // Darker under controls (left) and lyrics (right), lighter
+                // in the middle so the cover reads as a background image.
+                GradientStop { position: 0.0; color: Qt.rgba(0, 0, 0, 0.78) }
+                GradientStop { position: 0.5; color: Qt.rgba(0, 0, 0, 0.62) }
+                GradientStop { position: 1.0; color: Qt.rgba(0, 0, 0, 0.72) }
             }
         }
 
